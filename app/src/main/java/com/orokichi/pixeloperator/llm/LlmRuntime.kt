@@ -5,6 +5,9 @@ import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.orokichi.pixeloperator.PixelOperatorApp
+import com.orokichi.pixeloperator.agent.AgentException
+import com.orokichi.pixeloperator.agent.ErrorClassifier
+import com.orokichi.pixeloperator.agent.ErrorKind
 import com.orokichi.pixeloperator.data.BackendPref
 import com.orokichi.pixeloperator.model.ModelSpec
 import kotlinx.coroutines.Dispatchers
@@ -12,7 +15,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-data class LoadedEngine(val engine: Engine, val model: ModelSpec, val backend: String)
+data class LoadedEngine(
+    val engine: Engine,
+    val model: ModelSpec,
+    val backend: String,
+    /** Why GPU could not be used when it was requested and CPU was used instead. */
+    val gpuError: Throwable? = null,
+)
 
 /**
  * Holds one LiteRT-LM engine at a time. GPU is tried first when requested and falls back to CPU.
@@ -36,7 +45,9 @@ object LlmRuntime {
             currentKey = null
 
             val repo = (context.applicationContext as PixelOperatorApp).models
-            check(repo.isDownloaded(model)) { "${model.title} がまだダウンロードされていません。" }
+            if (!repo.isDownloaded(model) || !repo.fileFor(model).exists()) {
+                throw AgentException(ErrorKind.MODEL_MISSING, "${model.title}")
+            }
             val path = repo.fileFor(model).absolutePath
             val cacheDir = context.cacheDir.path
 
@@ -58,11 +69,14 @@ object LlmRuntime {
                     e.initialize()
                 } catch (t: Throwable) {
                     runCatching { e.close() }
-                    throw IllegalStateException(
-                        "モデルを読み込めませんでした: ${t.message}" + (gpuError?.let { "（GPU: ${it.message}）" } ?: ""), t,
+                    val oom = t is OutOfMemoryError || (t.message ?: "").lowercase().contains("memory")
+                    throw AgentException(
+                        if (oom) ErrorKind.OUT_OF_MEMORY else ErrorKind.MODEL_LOAD,
+                        ErrorClassifier.detailOf(t) + (gpuError?.let { " / GPU: " + ErrorClassifier.detailOf(it) } ?: ""),
+                        t,
                     )
                 }
-                loadedEngine = LoadedEngine(e, model, if (pref == BackendPref.GPU) "CPU（GPU から切替）" else "CPU")
+                loadedEngine = LoadedEngine(e, model, if (pref == BackendPref.GPU) "CPU（GPU から切替）" else "CPU", gpuError)
             }
             val result: LoadedEngine = loadedEngine ?: error("engine not loaded")
             current = result

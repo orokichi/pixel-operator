@@ -27,10 +27,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class AgentPhase(val label: String) {
     IDLE("待機中"),
@@ -65,6 +69,8 @@ data class AgentUiState(
     val message: String = "",
     val backend: String = "",
     val runId: String? = null,
+    /** Current error: recoverable ones clear after a few seconds, a fatal one stays with the ended run. */
+    val error: AgentError? = null,
 ) {
     val active: Boolean
         get() = phase == AgentPhase.LOADING || phase == AgentPhase.READING || phase == AgentPhase.THINKING ||
@@ -111,6 +117,19 @@ object AgentController {
     @Volatile private var conversation: Conversation? = null
     @Volatile private var pendingConfirm: CompletableDeferred<Boolean>? = null
     @Volatile private var verifyAvailable = true
+    /** Throwaway conversation in use (title, goal check, plan), so stop can interrupt it too. */
+    @Volatile private var askConversation: Conversation? = null
+    @Volatile private var stopRequested = false
+    @Volatile private var endedRunId: String? = null
+    @Volatile private var currentRunId: String? = null
+    private var noticeJob: Job? = null
+
+    /** How long a recoverable error stays in the Live Update and run card. */
+    private const val NOTICE_MS = 3_500L
+    /** One model reply may take long on CPU; past this it is treated as a timeout. */
+    private const val GEN_TIMEOUT_MS = 180_000L
+
+    private class InferenceTimeout : RuntimeException("timeout")
 
     private lateinit var record: RunRecord
 
@@ -142,17 +161,24 @@ object AgentController {
                     _plan.update { it.copy(stream = Humanizer.plain(partial, 800)) }
                 }
                 val (title, steps) = parsePlan(text, goal)
-                if (steps.isEmpty()) error("プランを作成できませんでした。もう一度お試しください。")
+                if (steps.isEmpty()) error("プランを読み取れませんでした。「もう一度」で作り直せます。")
                 _plan.value = PlanUiState(PlanPhase.READY, goal, title, steps)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                _plan.update { it.copy(phase = PlanPhase.ERROR, error = t.message ?: "プランを作成できませんでした。") }
+                val friendly = when {
+                    t is AgentException -> t.message
+                    t is OutOfMemoryError -> ErrorKind.OUT_OF_MEMORY.message + "。"
+                    (t.message ?: "").startsWith("プラン") -> t.message
+                    else -> "プランを作成できませんでした。「もう一度」で作り直せます。"
+                }
+                _plan.update { it.copy(phase = PlanPhase.ERROR, error = friendly) }
             }
         }
     }
 
     fun cancelPlan() {
+        if (!_state.value.active) runCatching { askConversation?.cancelProcess() }
         planJob?.cancel()
         planJob = null
         _plan.value = PlanUiState()
@@ -190,36 +216,52 @@ object AgentController {
     // ---------------------------------------------------------------- run
 
     fun start(context: Context, goal: String, title: String?, plan: List<String>, scope: CoroutineScope) {
-        if (job?.isActive == true) return
+        // A stopped run may still be unwinding (native calls); a new run does not wait for it.
+        if (job?.isActive == true && !stopRequested) return
+        val previous = job
         val app = context.applicationContext as PixelOperatorApp
         verifyAvailable = true
+        stopRequested = false
         job = scope.launch(Dispatchers.Default) {
+            previous?.let { withTimeoutOrNull(3_000) { it.join() } }
             val settings = app.settings.current()
             val initialTitle = title?.takeIf { it.isNotBlank() } ?: Humanizer.fallbackTitle(goal)
-            record = RunRecord(
-                id = UUID.randomUUID().toString(),
-                goal = goal,
-                startedAt = System.currentTimeMillis(),
-                model = settings.model.title,
-                title = initialTitle,
-                plan = plan,
-            )
+            val myId = UUID.randomUUID().toString()
+            synchronized(this@AgentController) {
+                record = RunRecord(
+                    id = myId,
+                    goal = goal,
+                    startedAt = System.currentTimeMillis(),
+                    model = settings.model.title,
+                    title = initialTitle,
+                    plan = plan,
+                )
+                currentRunId = myId
+            }
             app.history.upsert(record)
             _state.value = AgentUiState(
                 phase = AgentPhase.LOADING, goal = goal, title = initialTitle, maxSteps = settings.stepLimit,
-                runId = record.id, plan = plan, action = Humanizer.loading,
+                runId = myId, plan = plan, action = Humanizer.loading,
             )
+            if (settings.keepAwake) RunWakeLock.hold(app)
             try {
                 val loaded = LlmRuntime.obtain(context, settings.model, settings.backend)
                 record = record.copy(backend = loaded.backend)
-                _state.update { it.copy(backend = loaded.backend) }
+                st { it.copy(backend = loaded.backend) }
                 log(0, StepKind.INFO, "モデル準備完了", "${loaded.model.title} · ${loaded.backend}")
+                loaded.gpuError?.let { notice(AgentError(ErrorKind.GPU_FALLBACK, Recovery.ALTERNATIVE, detail = ErrorClassifier.detailOf(it))) }
                 if (plan.isNotEmpty()) log(0, StepKind.PLAN, "承諾したプランで実行", plan.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n"))
 
                 if (title.isNullOrBlank()) {
-                    val named = runCatching {
+                    val named = try {
                         withTimeoutOrNull(12_000) { ask(loaded.engine, AgentTools.TITLE_PROMPT, goal, 0.2) }
-                    }.getOrNull()
+                    } catch (e: CancellationException) {
+                        if (stopRequested || !isActive) throw e
+                        null
+                    } catch (t: Throwable) {
+                        if (t is OutOfMemoryError) throw t
+                        null
+                    }
                     val clean = named?.lines()?.firstOrNull { it.isNotBlank() }
                         ?.let { Humanizer.plain(it).trim('「', '」', '"', '*', ' ') }
                         ?.takeIf { it.isNotBlank() && it.length <= 30 }
@@ -227,31 +269,60 @@ object AgentController {
                         val t = Humanizer.ellipsize(clean, 20)
                         record = record.copy(title = t)
                         app.history.upsert(record)
-                        _state.update { it.copy(title = t) }
+                        st { it.copy(title = t) }
                     }
                 }
 
                 val executor = ToolExecutor(context, settings.confirmRisky) { text -> askUser(text) }
-                runLoop(app, loaded.engine, executor, goal, settings.stepLimit, settings.verifyEachStep)
+                watchAccessibility {
+                    runLoop(app, loaded.engine, executor, goal, settings.stepLimit, settings.verifyEachStep, settings.keepAwake)
+                }
             } catch (e: CancellationException) {
-                end(app, RunStatus.STOPPED, "ユーザーが停止しました。", AgentPhase.STOPPED)
+                if (record.id == myId) end(app, RunStatus.STOPPED, "停止しました。", AgentPhase.STOPPED, runId = myId)
                 throw e
             } catch (t: Throwable) {
-                val msg = Humanizer.plain(t.message ?: "不明なエラー", 300)
-                log(_state.value.step, StepKind.ERROR, "エラーが発生しました", msg)
-                end(app, RunStatus.FAILED, msg, AgentPhase.FAILED)
+                if (record.id == myId) {
+                    if (stopRequested) end(app, RunStatus.STOPPED, "停止しました。", AgentPhase.STOPPED, runId = myId)
+                    else fail(app, ErrorClassifier.classify(t), myId)
+                }
             } finally {
-                runCatching { conversation?.close() }
-                conversation = null
+                if (currentRunId == myId) {
+                    runCatching { conversation?.close() }
+                    conversation = null
+                    RunWakeLock.release()
+                }
             }
         }
     }
 
-    /** Kill switch. */
+    /**
+     * Runs [block] and ends the run at once if the accessibility service disconnects meanwhile.
+     */
+    private suspend fun watchAccessibility(block: suspend () -> Unit) = coroutineScope {
+        val watcher = if (OperatorAccessibilityService.connected.value) launch {
+            OperatorAccessibilityService.connected.first { !it }
+            throw AgentException(ErrorKind.A11Y_DISCONNECTED)
+        } else null
+        try { block() } finally { watcher?.cancel() }
+    }
+
+    /**
+     * Kill switch, used by the notification 停止 button, the in-app button and before 再試行.
+     * Interrupts model generation (main and throwaway conversations), cancels the run coroutine,
+     * releases the wake lock and ends the run as 停止しました right away, without waiting for
+     * native calls to return.
+     */
     fun stop() {
+        stopRequested = true
         pendingConfirm?.complete(false)
         runCatching { conversation?.cancelProcess() }
+        runCatching { askConversation?.cancelProcess() }
         job?.cancel()
+        RunWakeLock.release()
+        if (_state.value.active) {
+            log(_state.value.step, StepKind.INFO, "停止しました", "停止ボタンで中断しました")
+            end(PixelOperatorApp.instance, RunStatus.STOPPED, "停止しました。", AgentPhase.STOPPED)
+        }
     }
 
     fun answerConfirm(approved: Boolean) {
@@ -266,10 +337,10 @@ object AgentController {
         val d = CompletableDeferred<Boolean>()
         pendingConfirm = d
         val prev = _state.value.phase
-        _state.update { it.copy(phase = AgentPhase.CONFIRM, confirmText = text) }
+        st { it.copy(phase = AgentPhase.CONFIRM, confirmText = text) }
         log(_state.value.step, StepKind.CONFIRM, "確認をお願いしました", text)
         val ok = try { d.await() } finally { pendingConfirm = null }
-        _state.update { it.copy(phase = prev, confirmText = null) }
+        st { it.copy(phase = prev, confirmText = null) }
         log(_state.value.step, StepKind.CONFIRM, if (ok) "許可されました" else "拒否されました", text)
         return ok
     }
@@ -295,29 +366,48 @@ object AgentController {
         goal: String,
         maxSteps: Int,
         verifyEachStep: Boolean,
+        keepAwake: Boolean,
     ) {
         // Leave this app so the agent starts from the home screen.
         OperatorAccessibilityService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
         delay(900)
 
-        _state.update { it.copy(phase = AgentPhase.READING, action = Humanizer.reading) }
+        st { it.copy(phase = AgentPhase.READING, action = Humanizer.reading) }
         val first = withContext(Dispatchers.Main) { executor.refresh() }
         var conv = newConversation(engine)
         var outgoing: Message = Message.user(firstPrompt(goal, first.text))
         val modelLog = mutableListOf<String>()
         val friendlyLog = mutableListOf<String>()
         var noToolStreak = 0
+        var inferenceFailures = 0
 
         for (step in 1..maxSteps) {
-            _state.update { it.copy(step = step, phase = AgentPhase.THINKING, reasoning = "", action = Humanizer.thinking) }
+            if (OperatorAccessibilityService.instance == null) throw AgentException(ErrorKind.A11Y_DISCONNECTED)
+            if (keepAwake) RunWakeLock.hold(app)
+            st { it.copy(step = step, phase = AgentPhase.THINKING, reasoning = "", action = Humanizer.thinking) }
 
-            val reply = generate(conv, outgoing)
+            val reply = try {
+                generateGuarded(conv, outgoing)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                if (t is OutOfMemoryError) throw AgentException(ErrorKind.OUT_OF_MEMORY, ErrorClassifier.detailOf(t), t)
+                if (stopRequested) throw CancellationException("stopped")
+                inferenceFailures++
+                val kind = if (t is InferenceTimeout) ErrorKind.TIMEOUT else ErrorKind.INFERENCE
+                if (inferenceFailures >= 2) throw AgentException(kind, ErrorClassifier.detailOf(t), t)
+                notice(AgentError(kind, Recovery.RETRYING, detail = if (t is InferenceTimeout) "" else ErrorClassifier.detailOf(t)))
+                conv = newConversation(engine)
+                outgoing = Message.user(recapPrompt(goal, modelLog, executor.snapshot.text))
+                continue
+            }
+            inferenceFailures = 0
             val thought = Humanizer.reasoning(reply.text, 300)
             if (thought.isNotBlank()) log(step, StepKind.MODEL, "考え", thought)
             val plan = _state.value.plan
             if (plan.isNotEmpty()) {
                 Humanizer.stepNumber(reply.text)?.let { n ->
-                    _state.update { it.copy(planIndex = (n - 1).coerceIn(0, plan.lastIndex)) }
+                    st { it.copy(planIndex = (n - 1).coerceIn(0, plan.lastIndex)) }
                 }
             }
 
@@ -333,9 +423,12 @@ object AgentController {
                     }
                 }
                 if (noToolStreak >= 3) {
-                    end(app, RunStatus.FAILED, "次の操作を決められませんでした。指示を具体的にして、もう一度お試しください。", AgentPhase.FAILED)
-                    return
+                    throw AgentException(
+                        ErrorKind.UNREADABLE,
+                        customMessage = "次の操作を決められませんでした。指示を具体的にしてお試しください",
+                    )
                 }
+                notice(AgentError(ErrorKind.UNREADABLE, Recovery.RETRYING))
                 outgoing = Message.user(
                     "Write \"考え: ...\" and call exactly one tool now. If the goal is complete, call finish(summary).\n\nScreen:\n${executor.snapshot.text}"
                 )
@@ -355,25 +448,34 @@ object AgentController {
 
                 if (call.name == "revise_plan") {
                     val result = revisePlan(step, call)
-                    _state.update { it.copy(phase = AgentPhase.READING, action = Humanizer.reading) }
+                    st { it.copy(phase = AgentPhase.READING, action = Humanizer.reading) }
                     val screen = withContext(Dispatchers.Main) { executor.refresh() }
                     responses.add(Content.ToolResponse(call.name, mapOf("result" to result, "screen" to screen.text)))
                     return@forEachIndexed
                 }
 
-                _state.update { it.copy(phase = AgentPhase.ACTING, action = display) }
+                st { it.copy(phase = AgentPhase.ACTING, action = display) }
                 if (call.name != "finish") log(step, StepKind.TOOL, display.text, "", display.kind.name)
 
-                val outcome = withContext(Dispatchers.Main) { executor.execute(call.name, call.arguments) }
+                val outcome = try {
+                    withContext(Dispatchers.Main) { executor.execute(call.name, call.arguments) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    if (OperatorAccessibilityService.instance == null) throw AgentException(ErrorKind.A11Y_DISCONNECTED, ErrorClassifier.detailOf(t), t)
+                    if (t is OutOfMemoryError) throw AgentException(ErrorKind.OUT_OF_MEMORY, ErrorClassifier.detailOf(t), t)
+                    ToolOutcome("error: action failed (${t.javaClass.simpleName})")
+                }
                 if (outcome.finished) {
                     finishedSummary = Humanizer.plain(outcome.summary.orEmpty(), 400).ifBlank { "完了しました。" }
                     responses.add(Content.ToolResponse(call.name, mapOf("result" to "finished")))
                     return@forEachIndexed
                 }
-                Humanizer.failure(outcome.result)?.let { log(step, StepKind.RESULT, it, "") }
-                acted = call.name in STATE_CHANGING && Humanizer.failure(outcome.result) == null
+                val toolError = ErrorClassifier.fromToolResult(outcome.result)
+                toolError?.let { notice(it) }
+                acted = call.name in STATE_CHANGING && toolError == null
 
-                _state.update { it.copy(phase = AgentPhase.READING, action = Humanizer.reading) }
+                st { it.copy(phase = AgentPhase.READING, action = Humanizer.reading) }
                 val screen = withContext(Dispatchers.Main) { executor.refresh() }
                 val argText = call.arguments.entries.joinToString(", ") { "${it.key}=${it.value}" }
                 modelLog.add("${call.name}($argText) -> ${outcome.result.take(80)}")
@@ -392,7 +494,7 @@ object AgentController {
 
             // Check step: after a successful action, ask briefly whether the goal is already met.
             if (acted && verifyEachStep && verifyAvailable) {
-                _state.update { it.copy(phase = AgentPhase.CHECKING, action = Humanizer.checking) }
+                st { it.copy(phase = AgentPhase.CHECKING, action = Humanizer.checking) }
                 val summary = checkGoal(engine, goal, friendlyLog, executor.snapshot.text)
                 if (summary != null) {
                     log(step, StepKind.CHECK, "目標の達成を確認しました", "")
@@ -411,15 +513,18 @@ object AgentController {
                 log(step, StepKind.INFO, "これまでの流れを要約しました", "長くなったため会話を整理して続けます")
             }
         }
-        end(app, RunStatus.LIMIT, "ステップ上限（$maxSteps）に達したため停止しました。", AgentPhase.FAILED)
+        fail(app, AgentError(ErrorKind.STEP_LIMIT, Recovery.STOPPED, "ステップ上限（$maxSteps）に達しました"), record.id)
     }
 
     private fun revisePlan(step: Int, call: ToolCall): String {
         val steps = parseSteps(ToolExecutor.strArg(call.arguments, "steps"))
         val reason = Humanizer.plain(ToolExecutor.strArg(call.arguments, "reason"), 120)
-        if (steps.isEmpty()) return "error: steps is empty. Give one step per line."
+        if (steps.isEmpty()) {
+            notice(AgentError(ErrorKind.PLAN_PARSE, Recovery.ALTERNATIVE))
+            return "error: steps is empty. Give one step per line."
+        }
         val note = reason.ifBlank { "画面に合わせて手順を調整" }
-        _state.update { it.copy(plan = steps, planIndex = it.planIndex.coerceIn(0, steps.lastIndex), planNote = note) }
+        st { it.copy(plan = steps, planIndex = it.planIndex.coerceIn(0, steps.lastIndex), planNote = note) }
         record = record.copy(plan = steps)
         log(step, StepKind.PLAN, "プランを変更: $note", steps.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n"), ActionKind.PLAN.name)
         return "ok: plan updated. Continue from the step that matches the screen."
@@ -437,6 +542,8 @@ object AgentController {
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
+            if (stopRequested) throw CancellationException("stopped")
+            if (t is OutOfMemoryError) throw AgentException(ErrorKind.OUT_OF_MEMORY, ErrorClassifier.detailOf(t), t)
             // This runtime may not allow a second conversation; fall back to in-turn checking only.
             verifyAvailable = false
             log(_state.value.step, StepKind.INFO, "達成チェックは各ステップの判断で行います", "")
@@ -466,12 +573,17 @@ object AgentController {
                 samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temperature),
             )
         ).use { conv ->
-            conv.sendMessageAsync(Message.user(prompt)).collect { m ->
-                val t = m.toString()
-                if (t.isNotEmpty()) {
-                    sb.append(t)
-                    onPartial?.invoke(sb.toString())
+            askConversation = conv
+            try {
+                conv.sendMessageAsync(Message.user(prompt)).collect { m ->
+                    val t = m.toString()
+                    if (t.isNotEmpty()) {
+                        sb.append(t)
+                        onPartial?.invoke(sb.toString())
+                    }
                 }
+            } finally {
+                if (askConversation === conv) askConversation = null
             }
         }
         return sb.toString()
@@ -491,12 +603,35 @@ object AgentController {
             if (now - lastEmit > 150) {
                 lastEmit = now
                 val shown = Humanizer.reasoning(sb.toString())
-                if (shown.isNotBlank()) _state.update { it.copy(reasoning = shown) }
+                if (shown.isNotBlank()) st { it.copy(reasoning = shown) }
             }
         }
         val shown = Humanizer.reasoning(sb.toString())
-        _state.update { it.copy(reasoning = shown) }
+        st { it.copy(reasoning = shown) }
         return Reply(sb.toString(), calls)
+    }
+
+    /** [generate] with a timeout: past [GEN_TIMEOUT_MS] the generation is cancelled and [InferenceTimeout] thrown. */
+    private suspend fun generateGuarded(conv: Conversation, message: Message): Reply = coroutineScope {
+        val timedOut = AtomicBoolean(false)
+        val dog = launch {
+            delay(GEN_TIMEOUT_MS)
+            timedOut.set(true)
+            runCatching { conv.cancelProcess() }
+        }
+        try {
+            val r = generate(conv, message)
+            if (timedOut.get()) throw InferenceTimeout()
+            r
+        } catch (e: CancellationException) {
+            if (timedOut.get() && isActive && !stopRequested) throw InferenceTimeout()
+            throw e
+        } catch (t: Throwable) {
+            if (timedOut.get() && !stopRequested) throw InferenceTimeout()
+            throw t
+        } finally {
+            dog.cancel()
+        }
     }
 
     private fun firstPrompt(goal: String, screen: String) =
@@ -509,20 +644,59 @@ object AgentController {
         append("\n\nIf the goal is already achieved, call finish(summary). Otherwise write \"考え: ...\" and call one tool.")
     }
 
+    /** State update for the running run; ignored once the run has ended (e.g. after 停止). */
+    private inline fun st(crossinline f: (AgentUiState) -> AgentUiState) {
+        if (::record.isInitialized && endedRunId == record.id) return
+        _state.update { f(it) }
+    }
+
+    @Synchronized
     private fun log(step: Int, kind: StepKind, title: String, detail: String, action: String = "") {
-        if (!::record.isInitialized) return
+        if (!::record.isInitialized || endedRunId == record.id) return
         record = record.copy(steps = record.steps + StepRecord(step, kind, title, detail, action = action))
         PixelOperatorApp.instance.history.upsert(record)
     }
 
-    private fun end(app: PixelOperatorApp, status: RunStatus, message: String, phase: AgentPhase) {
-        if (::record.isInitialized) {
-            record = record.copy(endedAt = System.currentTimeMillis(), status = status, summary = message)
-            app.history.upsert(record)
+    /** Recoverable error: logged, shown in the Live Update and run card for a few seconds, then the run continues. */
+    private fun notice(err: AgentError) {
+        if (!::record.isInitialized || endedRunId == record.id) return
+        log(_state.value.step, StepKind.ERROR, err.line, err.detail, ActionKind.ERROR.name)
+        st { it.copy(error = err) }
+        noticeJob?.cancel()
+        noticeJob = planScope.launch {
+            delay(NOTICE_MS)
+            _state.update { if (it.error?.at == err.at && it.active) it.copy(error = null) else it }
         }
+    }
+
+    /** Fatal error: ends the run as エラー with the reason. */
+    private fun fail(app: PixelOperatorApp, err: AgentError, runId: String) {
+        val e = err.copy(recovery = Recovery.STOPPED)
+        if (::record.isInitialized && record.id == runId) log(_state.value.step, StepKind.ERROR, e.line, e.detail, ActionKind.ERROR.name)
+        val status = if (e.kind == ErrorKind.STEP_LIMIT) RunStatus.LIMIT else RunStatus.FAILED
+        end(app, status, e.message + "。", AgentPhase.FAILED, e, runId)
+    }
+
+    @Synchronized
+    private fun end(
+        app: PixelOperatorApp,
+        status: RunStatus,
+        message: String,
+        phase: AgentPhase,
+        error: AgentError? = null,
+        runId: String? = null,
+    ) {
+        if (!::record.isInitialized) return
+        val id = runId ?: record.id
+        if (record.id != id || endedRunId == id) return
+        endedRunId = id
+        RunWakeLock.release()
+        noticeJob?.cancel()
+        record = record.copy(endedAt = System.currentTimeMillis(), status = status, summary = message)
+        app.history.upsert(record)
         _state.update {
             it.copy(
-                phase = phase, message = message, confirmText = null,
+                phase = phase, message = message, confirmText = null, error = error,
                 action = if (phase == AgentPhase.FINISHED) ActionDisplay(ActionKind.FINISH, "完了しました") else null,
                 planIndex = if (phase == AgentPhase.FINISHED) it.plan.size else it.planIndex,
             )

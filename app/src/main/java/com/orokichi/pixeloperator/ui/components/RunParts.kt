@@ -154,6 +154,53 @@ fun ReasoningBlock(text: String, modifier: Modifier = Modifier, initiallyExpande
     }
 }
 
+/** Error banner: friendly message + what happens next, with technical details collapsed. */
+@Composable
+fun ErrorBanner(message: String, recovery: String, detail: String, modifier: Modifier = Modifier) {
+    var expanded by rememberSaveable(message.hashCode() + detail.hashCode()) { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.large, color = scheme.errorContainer, modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp).animateContentSize()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.ErrorOutline, null, tint = scheme.onErrorContainer, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("エラー · $recovery", style = MaterialTheme.typography.labelMedium, color = scheme.onErrorContainer.copy(alpha = 0.8f))
+                    Text(message, style = MaterialTheme.typography.titleSmall, fontFamily = JapaneseFamily, color = scheme.onErrorContainer)
+                }
+                if (detail.isNotBlank()) {
+                    Surface(onClick = { expanded = !expanded }, shape = MaterialTheme.shapes.small, color = Color.Transparent) {
+                        Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("詳細", style = MaterialTheme.typography.labelMedium, color = scheme.onErrorContainer)
+                            Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = scheme.onErrorContainer)
+                        }
+                    }
+                }
+            }
+            if (expanded && detail.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onErrorContainer.copy(alpha = 0.8f))
+            }
+        }
+    }
+}
+
+/** Technical detail line that stays collapsed until tapped (used in the history log). */
+@Composable
+fun CollapsibleDetail(detail: String, modifier: Modifier = Modifier) {
+    var expanded by rememberSaveable(detail.hashCode()) { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier.animateContentSize()) {
+        Surface(onClick = { expanded = !expanded }, shape = MaterialTheme.shapes.small, color = Color.Transparent) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (expanded) "詳細を閉じる" else "詳細を表示", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            }
+        }
+        if (expanded) Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+    }
+}
+
 /** Segmented progress: one rounded segment per plan step; the current one is emphasized. */
 @Composable
 fun PlanSegments(count: Int, current: Int, finished: Boolean, modifier: Modifier = Modifier) {

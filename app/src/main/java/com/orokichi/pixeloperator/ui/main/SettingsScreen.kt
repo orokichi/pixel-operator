@@ -187,6 +187,18 @@ fun SettingsScreen(onRestartSetup: () -> Unit) {
             Switch(checked = settings.verifyEachStep, onCheckedChange = { v -> update { it.copy(verifyEachStep = v) } })
         }
         Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text("操作中はスリープしない", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "実行中は画面をつけたままにして、画面が消えたりロックされたりしないようにします。終了・停止すると元に戻ります。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(checked = settings.keepAwake, onCheckedChange = { v -> update { it.copy(keepAwake = v) } })
+        }
+        Spacer(Modifier.height(12.dp))
         PrivacyNote()
 
         Spacer(Modifier.height(20.dp))

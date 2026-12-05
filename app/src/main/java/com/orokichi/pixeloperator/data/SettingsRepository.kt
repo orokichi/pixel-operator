@@ -25,6 +25,8 @@ data class AppSettings(
     val confirmRisky: Boolean = true,
     /** Ask the model after each action whether the goal is already achieved. */
     val verifyEachStep: Boolean = true,
+    /** Keep the screen on and the device awake while a run is active. */
+    val keepAwake: Boolean = true,
 ) {
     val model: ModelSpec get() = ModelSpec.byId(modelId)
 }
@@ -37,6 +39,7 @@ class SettingsRepository(private val context: Context) {
         val stepLimit = intPreferencesKey("step_limit")
         val confirmRisky = booleanPreferencesKey("confirm_risky")
         val verifyEachStep = booleanPreferencesKey("verify_each_step")
+        val keepAwake = booleanPreferencesKey("keep_awake")
     }
 
     val flow: Flow<AppSettings> = context.dataStore.data.map { read(it) }
@@ -57,6 +60,7 @@ class SettingsRepository(private val context: Context) {
         stepLimit = p[Keys.stepLimit] ?: 25,
         confirmRisky = p[Keys.confirmRisky] ?: true,
         verifyEachStep = p[Keys.verifyEachStep] ?: true,
+        keepAwake = p[Keys.keepAwake] ?: true,
     )
 
     private fun write(p: MutablePreferences, s: AppSettings) {
@@ -66,5 +70,6 @@ class SettingsRepository(private val context: Context) {
         p[Keys.stepLimit] = s.stepLimit
         p[Keys.confirmRisky] = s.confirmRisky
         p[Keys.verifyEachStep] = s.verifyEachStep
+        p[Keys.keepAwake] = s.keepAwake
     }
 }

@@ -52,6 +52,7 @@ import com.orokichi.pixeloperator.agent.ActionKind
 import com.orokichi.pixeloperator.agent.Humanizer
 import com.orokichi.pixeloperator.ui.components.ActionBadge
 import com.orokichi.pixeloperator.ui.components.PlanStepRow
+import com.orokichi.pixeloperator.ui.components.CollapsibleDetail
 import com.orokichi.pixeloperator.ui.components.ReasoningBlock
 import com.orokichi.pixeloperator.ui.components.ShapeBadge
 import com.orokichi.pixeloperator.ui.components.StepState
@@ -296,7 +297,8 @@ private fun StepCard(index: Int, steps: List<StepRecord>) {
             val firstDetail = if (tools.isEmpty()) events.firstOrNull()?.detail.orEmpty() else ""
             if (firstDetail.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
-                Text(firstDetail, style = MaterialTheme.typography.bodySmall, fontFamily = JapaneseFamily, color = scheme.onSurfaceVariant)
+                if (events.firstOrNull()?.kind == ActionKind.ERROR) CollapsibleDetail(firstDetail)
+                else Text(firstDetail, style = MaterialTheme.typography.bodySmall, fontFamily = JapaneseFamily, color = scheme.onSurfaceVariant)
             }
             rest.forEach { e ->
                 Spacer(Modifier.height(8.dp))
@@ -309,7 +311,8 @@ private fun StepCard(index: Int, steps: List<StepRecord>) {
                             color = if (e.kind == ActionKind.ERROR) scheme.error else scheme.onSurface,
                         )
                         if (e.detail.isNotBlank()) {
-                            Text(e.detail, style = MaterialTheme.typography.bodySmall, fontFamily = JapaneseFamily, color = scheme.onSurfaceVariant)
+                            if (e.kind == ActionKind.ERROR) CollapsibleDetail(e.detail)
+                            else Text(e.detail, style = MaterialTheme.typography.bodySmall, fontFamily = JapaneseFamily, color = scheme.onSurfaceVariant)
                         }
                     }
                 }

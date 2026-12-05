@@ -20,17 +20,37 @@ import com.orokichi.pixeloperator.R
  */
 object LiveUpdate {
     private const val SEGMENT = 100
+    /** Material error red, used for the progress bar while an error is shown. */
+    private const val ERROR_COLOR = 0xFFB3261E.toInt()
+
+    // Request codes: unique per action so PendingIntents never replace each other.
+    private const val RC_STOP = 2
+    private const val RC_APPROVE = 3
+    private const val RC_DENY = 4
+    private const val RC_CONFIRM_APPROVE = 5
+    private const val RC_CONFIRM_DENY = 6
+    private const val RC_RETRY = 7
+    private const val RC_OPEN = 8
+
+    /** What the running notification shows; the service re-posts only when this changes. */
+    fun key(s: AgentUiState): String = listOf(
+        s.phase, s.title, Humanizer.ellipsize(s.reasoning, 70), s.action?.text, s.action?.kind, s.step, s.maxSteps,
+        s.plan.size, s.planIndex, s.confirmText, s.error?.at,
+    ).joinToString("|")
 
     fun running(context: Context, s: AgentUiState): Notification {
+        val err = s.error
         val reasoning = Humanizer.ellipsize(s.reasoning, 70)
         val action = when {
             s.phase == AgentPhase.CONFIRM -> "確認待ち: " + Humanizer.ellipsize(s.confirmText.orEmpty(), 40)
             else -> s.action?.text ?: s.phase.label
         }
-        val text = listOf(reasoning, action).filter { it.isNotBlank() }.joinToString("\n")
-        val chip = when (s.phase) {
-            AgentPhase.CONFIRM -> "確認待ち"
-            AgentPhase.LOADING -> "準備中"
+        val text = if (err != null) err.line
+        else listOf(reasoning, action).filter { it.isNotBlank() }.joinToString("\n")
+        val chip = when {
+            err != null -> "エラー"
+            s.phase == AgentPhase.CONFIRM -> "確認待ち"
+            s.phase == AgentPhase.LOADING -> "準備中"
             else -> s.action?.kind?.chip ?: s.phase.label
         }
         val sub = if (s.plan.isNotEmpty()) {
@@ -40,7 +60,7 @@ object LiveUpdate {
         val b = base(context, s.title)
             .setContentText(text.ifBlank { s.phase.label })
             .setSubText(sub)
-            .setStyle(progressStyle(context, s, finished = false))
+            .setStyle(progressStyle(context, s, finished = false, error = err != null))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -48,35 +68,49 @@ object LiveUpdate {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setRequestPromotedOngoing(true)
             .setShortCriticalText(chip)
-            .addAction(R.drawable.ic_stop, "停止", service(context, AgentService.ACTION_STOP, 2))
+            .addAction(R.drawable.ic_stop, "停止", receiver(context, AgentActionReceiver.ACTION_STOP, RC_STOP))
         if (s.phase == AgentPhase.CONFIRM) {
-            b.addAction(R.drawable.ic_check, "許可", service(context, AgentService.ACTION_APPROVE, 3))
-            b.addAction(R.drawable.ic_close, "拒否", service(context, AgentService.ACTION_DENY, 4))
+            b.addAction(R.drawable.ic_check, "許可", receiver(context, AgentActionReceiver.ACTION_APPROVE, RC_APPROVE))
+            b.addAction(R.drawable.ic_close, "拒否", receiver(context, AgentActionReceiver.ACTION_DENY, RC_DENY))
         }
         return b.build()
     }
 
-    /** Final state after the run: completed with the summary, or why it ended. Dismissable. */
+    /**
+     * Final state after the run, dismissable: 完了 with the summary, 停止しました, or エラー with the
+     * reason. Stopped and failed runs get 再試行 (same goal again) and 開く.
+     */
     fun ended(context: Context, s: AgentUiState): Notification {
         val done = s.phase == AgentPhase.FINISHED
+        val failed = s.phase == AgentPhase.FAILED
         val headline = when (s.phase) {
             AgentPhase.FINISHED -> "完了"
             AgentPhase.STOPPED -> "停止しました"
+            AgentPhase.FAILED -> "エラー"
             else -> "終了しました"
         }
-        return base(context, s.title)
-            .setContentText(s.message.ifBlank { headline })
+        val body = when {
+            failed -> (s.error?.message ?: s.message.trimEnd('。').ifBlank { "エラーが発生しました" }) + "。停止しました"
+            else -> s.message.ifBlank { headline }
+        }
+        val b = base(context, s.title)
+            .setContentText(body)
             .setSubText(headline)
             .setStyle(
-                if (done) progressStyle(context, s, finished = true)
-                else NotificationCompat.BigTextStyle().bigText(s.message.ifBlank { headline })
+                if (done) progressStyle(context, s, finished = true, error = false)
+                else NotificationCompat.BigTextStyle().bigText(body)
             )
             .setOngoing(false)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
-            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setCategory(if (failed) NotificationCompat.CATEGORY_ERROR else NotificationCompat.CATEGORY_STATUS)
+            .setShortCriticalText(headline)
             .setTimeoutAfter(30 * 60 * 1000L)
-            .build()
+        if (!done && s.goal.isNotBlank()) {
+            b.addAction(R.drawable.ic_cursor, "再試行", retry(context, s))
+            b.addAction(R.drawable.ic_check, "開く", open(context, RC_OPEN))
+        }
+        return b.build()
     }
 
     /** Heads-up request to approve a risky action, with 許可 / 拒否 buttons. */
@@ -91,8 +125,8 @@ object LiveUpdate {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open(context))
-            .addAction(R.drawable.ic_check, "許可", service(context, AgentService.ACTION_APPROVE, 5))
-            .addAction(R.drawable.ic_close, "拒否", service(context, AgentService.ACTION_DENY, 6))
+            .addAction(R.drawable.ic_check, "許可", receiver(context, AgentActionReceiver.ACTION_APPROVE, RC_CONFIRM_APPROVE))
+            .addAction(R.drawable.ic_close, "拒否", receiver(context, AgentActionReceiver.ACTION_DENY, RC_CONFIRM_DENY))
             .build()
 
     private fun base(context: Context, title: String) =
@@ -102,13 +136,13 @@ object LiveUpdate {
             .setContentIntent(open(context))
             .setShowWhen(true)
 
-    private fun progressStyle(context: Context, s: AgentUiState, finished: Boolean): NotificationCompat.ProgressStyle {
+    private fun progressStyle(context: Context, s: AgentUiState, finished: Boolean, error: Boolean): NotificationCompat.ProgressStyle {
         val style = NotificationCompat.ProgressStyle()
-            .setStyledByProgress(true)
+            .setStyledByProgress(!error)
             .setProgressTrackerIcon(IconCompat.createWithResource(context, R.drawable.ic_cursor))
         if (s.plan.isNotEmpty()) {
             val n = s.plan.size
-            style.setProgressSegments(List(n) { NotificationCompat.ProgressStyle.Segment(SEGMENT).setId(it) })
+            style.setProgressSegments(List(n) { segment(SEGMENT, error).setId(it) })
             if (n > 1) {
                 style.setProgressPoints(List(n - 1) { NotificationCompat.ProgressStyle.Point((it + 1) * SEGMENT).setId(it) })
             }
@@ -116,20 +150,35 @@ object LiveUpdate {
             style.setProgress(pos)
         } else {
             val max = s.maxSteps.coerceAtLeast(1)
-            style.setProgressSegments(listOf(NotificationCompat.ProgressStyle.Segment(max)))
+            style.setProgressSegments(listOf(segment(max, error)))
             style.setProgress(if (finished) max else s.step.coerceIn(0, max))
-            if (s.phase == AgentPhase.LOADING) style.setProgressIndeterminate(true)
+            if (s.phase == AgentPhase.LOADING && !error) style.setProgressIndeterminate(true)
         }
         return style
     }
 
-    private fun open(context: Context): PendingIntent = PendingIntent.getActivity(
-        context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+    private fun segment(length: Int, error: Boolean): NotificationCompat.ProgressStyle.Segment {
+        val seg = NotificationCompat.ProgressStyle.Segment(length)
+        if (error) seg.setColor(ERROR_COLOR)
+        return seg
+    }
+
+    private fun open(context: Context, code: Int = 0): PendingIntent = PendingIntent.getActivity(
+        context, code, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun service(context: Context, action: String, code: Int): PendingIntent = PendingIntent.getService(
-        context, code, Intent(context, AgentService::class.java).setAction(action),
+    /** Explicit broadcast to the in-process, non-exported [AgentActionReceiver]. */
+    private fun receiver(context: Context, action: String, code: Int): PendingIntent = PendingIntent.getBroadcast(
+        context, code,
+        Intent(context, AgentActionReceiver::class.java).setAction(action).setPackage(context.packageName),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** 再試行: starts the agent service again with the same goal, title and plan. */
+    private fun retry(context: Context, s: AgentUiState): PendingIntent = PendingIntent.getForegroundService(
+        context, RC_RETRY,
+        AgentService.intent(context, AgentService.ACTION_RETRY, s.goal, s.title, s.plan),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -84,6 +85,7 @@ import com.orokichi.pixeloperator.agent.PlanUiState
 import com.orokichi.pixeloperator.model.ModelSpec
 import com.orokichi.pixeloperator.ui.Permissions
 import com.orokichi.pixeloperator.ui.components.ActionBadge
+import com.orokichi.pixeloperator.ui.components.ErrorBanner
 import com.orokichi.pixeloperator.ui.components.MorphingBlob
 import com.orokichi.pixeloperator.ui.components.PlanSegments
 import com.orokichi.pixeloperator.ui.components.PlanStepRow
@@ -170,7 +172,12 @@ fun HomeScreen(onOpenRun: (String) -> Unit, onOpenSettings: () -> Unit) {
             label = "live",
         ) { showLive ->
             if (showLive) {
-                LiveRunCard(onStop = { AgentService.stop(context) }, onOpen = { agent.runId?.let(onOpenRun) }, onDismiss = { AgentController.reset() })
+                LiveRunCard(
+                    onStop = { AgentService.stop(context) },
+                    onRetry = { AgentService.retry(context) },
+                    onOpen = { agent.runId?.let(onOpenRun) },
+                    onDismiss = { AgentController.reset() },
+                )
             } else {
                 Card(
                     shape = MaterialTheme.shapes.extraLarge,
@@ -402,10 +409,11 @@ private fun PlanSheet(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun LiveRunCard(onStop: () -> Unit, onOpen: () -> Unit, onDismiss: () -> Unit) {
+private fun LiveRunCard(onStop: () -> Unit, onRetry: () -> Unit, onOpen: () -> Unit, onDismiss: () -> Unit) {
     val s by AgentController.state.collectAsState()
     val scheme = MaterialTheme.colorScheme
     val done = s.phase == AgentPhase.FINISHED
+    val failed = s.phase == AgentPhase.FAILED
     val onCard = if (s.active) scheme.onPrimaryContainer else scheme.onSurface
     Card(
         shape = MaterialTheme.shapes.extraLarge,
@@ -439,6 +447,10 @@ private fun LiveRunCard(onStop: () -> Unit, onOpen: () -> Unit, onDismiss: () ->
             }
 
             if (s.active) {
+                AnimatedVisibility(s.error != null) {
+                    val e = s.error
+                    if (e != null) ErrorBanner(e.message, e.recovery.label, e.detail, Modifier.padding(top = 16.dp))
+                }
                 Spacer(Modifier.height(16.dp))
                 CurrentAction(s)
                 if (s.reasoning.isNotBlank()) {
@@ -460,7 +472,11 @@ private fun LiveRunCard(onStop: () -> Unit, onOpen: () -> Unit, onDismiss: () ->
                     Spacer(Modifier.height(14.dp))
                     PlanSegments(s.plan.size, s.plan.size, finished = true)
                 }
-                if (s.message.isNotBlank()) {
+                val err = s.error
+                if (failed && err != null) {
+                    Spacer(Modifier.height(14.dp))
+                    ErrorBanner(err.message, err.recovery.label, err.detail)
+                } else if (s.message.isNotBlank()) {
                     Spacer(Modifier.height(14.dp))
                     Surface(shape = MaterialTheme.shapes.large, color = if (done) scheme.secondaryContainer else scheme.surfaceContainerHighest) {
                         Text(
@@ -470,8 +486,21 @@ private fun LiveRunCard(onStop: () -> Unit, onOpen: () -> Unit, onDismiss: () ->
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                FilledTonalButton(onClick = onDismiss, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
-                    Text("新しい指示を入力")
+                if (!done && s.goal.isNotBlank()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = onDismiss, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                            Text("新しい指示")
+                        }
+                        Button(onClick = onRetry, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("再試行")
+                        }
+                    }
+                } else {
+                    FilledTonalButton(onClick = onDismiss, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
+                        Text("新しい指示を入力")
+                    }
                 }
             }
         }
