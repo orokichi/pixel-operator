@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
@@ -48,12 +48,16 @@ class MainActivity : ComponentActivity() {
                     }
                     AnimatedContent(
                         targetState = screen,
-                        transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.94f)) togetherWith fadeOut() },
+                        transitionSpec = {
+                            (fadeIn(MaterialTheme.motionScheme.slowEffectsSpec()) +
+                                scaleIn(MaterialTheme.motionScheme.slowSpatialSpec(), initialScale = 0.92f)) togetherWith
+                                fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                        },
                         label = "root",
                     ) { s ->
                         when (s) {
                             0 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                LoadingIndicator(Modifier.size(96.dp))
+                                ContainedLoadingIndicator(Modifier.size(96.dp))
                             }
                             1 -> OnboardingFlow(onFinished = {
                                 scope.launch { app.settings.update { it.copy(onboarded = true) } }

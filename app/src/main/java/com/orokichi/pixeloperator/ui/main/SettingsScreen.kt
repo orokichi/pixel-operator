@@ -13,42 +13,57 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Accessibility
-import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.DeveloperBoard
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.graphics.shapes.RoundedPolygon
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.orokichi.pixeloperator.BuildConfig
@@ -60,13 +75,14 @@ import com.orokichi.pixeloperator.model.DownloadState
 import com.orokichi.pixeloperator.model.ModelSpec
 import com.orokichi.pixeloperator.model.formatBytes
 import com.orokichi.pixeloperator.ui.Permissions
+import com.orokichi.pixeloperator.ui.components.ConnectedChoice
 import com.orokichi.pixeloperator.ui.components.DownloadPanel
-import com.orokichi.pixeloperator.ui.components.PermissionRow
+import com.orokichi.pixeloperator.ui.components.MorphingShape
 import com.orokichi.pixeloperator.ui.components.PrivacyNote
-import com.orokichi.pixeloperator.ui.components.SectionTitle
+import com.orokichi.pixeloperator.ui.components.SectionHeader
+import com.orokichi.pixeloperator.ui.components.rememberHaptics
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(onRestartSetup: () -> Unit) {
     val context = LocalContext.current
@@ -75,6 +91,7 @@ fun SettingsScreen(onRestartSetup: () -> Unit) {
     val dl by app.models.state.collectAsState()
     val rev by app.models.revision.collectAsState()
     val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
     fun update(t: (AppSettings) -> AppSettings) { scope.launch { app.settings.update(t) } }
 
     var tick by remember { mutableIntStateOf(0) }
@@ -83,182 +100,270 @@ fun SettingsScreen(onRestartSetup: () -> Unit) {
     val promoted = remember(tick) { Permissions.promotedGranted(context) }
     val a11y = remember(tick) { Permissions.accessibilityGranted(context) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    var confirmClear by remember { mutableStateOf(false) }
 
     val spec = settings.model
     val downloaded = rev >= 0 && app.models.isDownloaded(spec)
+    val scheme = MaterialTheme.colorScheme
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-    ) {
-        Spacer(Modifier.height(16.dp))
-        Text("設定", style = MaterialTheme.typography.displaySmall)
-        Spacer(Modifier.height(16.dp))
-
-        SectionTitle("モデル")
-        ConnectedChoice(
-            options = ModelSpec.entries.map { it.title },
-            selectedIndex = ModelSpec.entries.indexOf(spec),
-            onSelect = { i -> update { it.copy(modelId = ModelSpec.entries[i].id) } },
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(spec.tagline, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(12.dp))
-        Card(
-            shape = MaterialTheme.shapes.extraLarge,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            modifier = Modifier.fillMaxWidth(),
+    Scaffold(
+        modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = scheme.surface,
+        topBar = {
+            LargeFlexibleTopAppBar(
+                title = { Text("設定") },
+                subtitle = { Text("${spec.title} · ${settings.backend.label}") },
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(top = padding.calculateTopPadding())
+                .padding(horizontal = 16.dp),
         ) {
-            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                DownloadPanel(
-                    spec = spec,
-                    state = if ((dl as? DownloadState.Running)?.model == spec || (dl as? DownloadState.Failed)?.model == spec) dl else DownloadState.Idle,
-                    downloaded = downloaded,
-                    partialBytes = app.models.partialBytes(spec),
-                    freeBytes = app.models.freeBytes(),
-                    requiredBytes = app.models.requiredBytes(spec),
-                    onStart = { app.models.startDownload(spec) },
-                    onCancel = { app.models.cancelDownload() },
-                )
-                if (downloaded) {
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch { LlmRuntime.release(); app.models.delete(spec) }
-                        },
-                        shapes = ButtonDefaults.shapes(),
-                    ) { Text("このモデルを削除（${formatBytes(spec.sizeBytes)} 解放）") }
+            SectionHeader("モデル")
+            ConnectedChoice(
+                options = ModelSpec.entries.map { it.title.removePrefix("Gemma 4 ") },
+                selectedIndex = ModelSpec.entries.indexOf(spec),
+                onSelect = { i -> update { it.copy(modelId = ModelSpec.entries[i].id) } },
+                icons = ModelSpec.entries.map { Icons.Rounded.Memory },
+                height = ButtonDefaults.MediumContainerHeight,
+            )
+            Text(
+                spec.tagline, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 12.dp),
+            )
+            Surface(shape = MaterialTheme.shapes.extraLargeIncreased, color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    DownloadPanel(
+                        spec = spec,
+                        state = if ((dl as? DownloadState.Running)?.model == spec || (dl as? DownloadState.Failed)?.model == spec) dl else DownloadState.Idle,
+                        downloaded = downloaded,
+                        partialBytes = app.models.partialBytes(spec),
+                        freeBytes = app.models.freeBytes(),
+                        requiredBytes = app.models.requiredBytes(spec),
+                        onStart = { app.models.startDownload(spec) },
+                        onCancel = { app.models.cancelDownload() },
+                    )
+                    if (downloaded) {
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = { haptics.reject(); scope.launch { LlmRuntime.release(); app.models.delete(spec) } },
+                            shapes = ButtonDefaults.shapes(),
+                        ) { Text("このモデルを削除（${formatBytes(spec.sizeBytes)} 解放）") }
+                    }
                 }
             }
-        }
 
-        Spacer(Modifier.height(20.dp))
-        SectionTitle("推論バックエンド")
-        ConnectedChoice(
-            options = BackendPref.entries.map { it.label },
-            selectedIndex = BackendPref.entries.indexOf(settings.backend),
-            onSelect = { i -> update { it.copy(backend = BackendPref.entries[i]) } },
-        )
-        Text(
-            "GPU が使えない場合は自動で CPU に切り替わります。" +
-                (LlmRuntime.loaded?.let { " 現在: ${it.backend}" } ?: ""),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp),
-        )
+            SectionHeader("推論バックエンド")
+            ConnectedChoice(
+                options = BackendPref.entries.map { it.label },
+                selectedIndex = BackendPref.entries.indexOf(settings.backend),
+                onSelect = { i -> update { it.copy(backend = BackendPref.entries[i]) } },
+                icons = listOf(Icons.Rounded.DeveloperBoard, Icons.Rounded.Memory),
+            )
+            Text(
+                "GPU が使えない場合は自動で CPU に切り替わります。" +
+                    (LlmRuntime.loaded?.let { " 現在: ${it.backend}" } ?: ""),
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 8.dp, top = 8.dp),
+            )
 
-        Spacer(Modifier.height(20.dp))
-        SectionTitle("ステップ上限: ${settings.stepLimit}")
-        var slider by remember { mutableFloatStateOf(settings.stepLimit.toFloat()) }
-        LaunchedEffect(settings.stepLimit) { slider = settings.stepLimit.toFloat() }
-        Slider(
-            value = slider,
-            onValueChange = { slider = it },
-            onValueChangeFinished = { val v = slider.toInt(); update { it.copy(stepLimit = v) } },
-            valueRange = 5f..60f,
-            steps = 10,
-        )
-        Text(
-            "1 回の実行で行う操作の最大数です。超えると自動で停止します。",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+            SectionHeader("ステップ上限")
+            var slider by remember { mutableFloatStateOf(settings.stepLimit.toFloat()) }
+            LaunchedEffect(settings.stepLimit) { slider = settings.stepLimit.toFloat() }
+            Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp)) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text("${slider.toInt()}", style = MaterialTheme.typography.displaySmallEmphasized, color = scheme.primary)
+                        Text(" 操作まで", style = MaterialTheme.typography.titleMedium, color = scheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                    }
+                    Slider(
+                        value = slider,
+                        onValueChange = { if (it.toInt() != slider.toInt()) haptics.tick(); slider = it },
+                        onValueChangeFinished = { val v = slider.toInt(); update { it.copy(stepLimit = v) } },
+                        valueRange = 5f..60f,
+                        steps = 10,
+                    )
+                    Text(
+                        "1 回の実行で行う操作の最大数です。超えると自動で停止します。",
+                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
 
-        Spacer(Modifier.height(20.dp))
-        SectionTitle("安全")
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                Text("危険な操作の前に確認", style = MaterialTheme.typography.titleMedium)
-                Text(
+            SectionHeader("動作")
+            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                SwitchItem(
+                    0, 3, Icons.Rounded.Shield, MaterialShapes.Gem, "危険な操作の前に確認",
                     "送信・購入・削除などの前に、通知の「許可 / 拒否」ボタンまたはアプリ内のダイアログで確認します。",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Switch(checked = settings.confirmRisky, onCheckedChange = { v -> update { it.copy(confirmRisky = v) } })
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                Text("操作ごとに達成を確認", style = MaterialTheme.typography.titleMedium)
-                Text(
+                    settings.confirmRisky,
+                ) { v -> update { it.copy(confirmRisky = v) } }
+                SwitchItem(
+                    1, 3, Icons.Rounded.TaskAlt, MaterialShapes.Sunny, "操作ごとに達成を確認",
                     "各操作のあとに目標を達成できたかを Gemma に確かめ、達成していれば自動で終了します。オフにすると少し速くなります。",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Switch(checked = settings.verifyEachStep, onCheckedChange = { v -> update { it.copy(verifyEachStep = v) } })
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                Text("操作中はスリープしない", style = MaterialTheme.typography.titleMedium)
-                Text(
+                    settings.verifyEachStep,
+                ) { v -> update { it.copy(verifyEachStep = v) } }
+                SwitchItem(
+                    2, 3, Icons.Rounded.LightMode, MaterialShapes.Cookie9Sided, "操作中はスリープしない",
                     "実行中は画面をつけたままにして、画面が消えたりロックされたりしないようにします。終了・停止すると元に戻ります。",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                    settings.keepAwake,
+                ) { v -> update { it.copy(keepAwake = v) } }
             }
-            Spacer(Modifier.width(12.dp))
-            Switch(checked = settings.keepAwake, onCheckedChange = { v -> update { it.copy(keepAwake = v) } })
-        }
-        Spacer(Modifier.height(12.dp))
-        PrivacyNote()
+            Spacer(Modifier.height(12.dp))
+            PrivacyNote()
 
-        Spacer(Modifier.height(20.dp))
-        SectionTitle("権限")
-        PermissionRow(Icons.Rounded.Notifications, "通知", "実行状況を通知に表示します。", notif, "通知を許可", {
-            runCatching { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                .onFailure { Permissions.openNotificationSettings(context) }
-        })
-        Spacer(Modifier.height(10.dp))
-        PermissionRow(
-            Icons.Rounded.NotificationsActive, "ライブアップデート",
-            if (Permissions.liveUpdatesSupported) "実行中のタスクをステータスバーとロック画面に表示します。" else "この Android では通常の通知で表示します。",
-            notif && promoted, "許可する", {
-                if (!notif) {
+            SectionHeader("権限")
+            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                PermissionItem(0, 3, Icons.Rounded.Notifications, "通知", "実行状況を通知に表示します。", notif) {
                     runCatching { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
                         .onFailure { Permissions.openNotificationSettings(context) }
-                } else Permissions.openPromotionSettings(context)
+                }
+                PermissionItem(
+                    1, 3, Icons.Rounded.NotificationsActive, "ライブアップデート",
+                    if (Permissions.liveUpdatesSupported) "実行中のタスクをステータスバーとロック画面に表示します。" else "この Android では通常の通知で表示します。",
+                    notif && promoted,
+                ) {
+                    if (!notif) {
+                        runCatching { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                            .onFailure { Permissions.openNotificationSettings(context) }
+                    } else Permissions.openPromotionSettings(context)
+                }
+                PermissionItem(2, 3, Icons.Rounded.Accessibility, "ユーザー補助", "画面の読み取りと操作に使います。", a11y) {
+                    Permissions.openAccessibilitySettings(context)
+                }
+            }
+            if (!a11y) {
+                TextButton(onClick = { Permissions.openAppDetails(context) }, shapes = ButtonDefaults.shapes()) {
+                    Text("制限付き設定を許可（アプリ情報）")
+                }
+            }
+
+            SectionHeader("その他")
+            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                ActionItem(0, 2, Icons.Rounded.RestartAlt, "セットアップをやり直す", "最初の案内と権限の設定をもう一度表示します。") {
+                    haptics.click(); onRestartSetup()
+                }
+                ActionItem(1, 2, Icons.Rounded.DeleteSweep, "履歴を消去", "すべての実行履歴を削除します。") {
+                    haptics.click(); confirmClear = true
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            Text(
+                "Pixel Operator ${BuildConfig.VERSION_NAME}\nモデル: Google Gemma 4（Apache 2.0） / 実行環境: LiteRT-LM\nすべての処理は端末内で行われます。",
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            Spacer(Modifier.height(padding.calculateBottomPadding() + 140.dp))
+        }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            icon = { Icon(Icons.Rounded.DeleteSweep, null) },
+            title = { Text("履歴を消去しますか？") },
+            text = { Text("すべての実行履歴を削除します。元に戻せません。") },
+            confirmButton = {
+                Button(
+                    onClick = { haptics.reject(); confirmClear = false; app.history.clear() },
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError),
+                ) { Text("消去") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }, shapes = ButtonDefaults.shapes()) { Text("キャンセル") }
             },
         )
-        Spacer(Modifier.height(10.dp))
-        PermissionRow(Icons.Rounded.Accessibility, "ユーザー補助", "画面の読み取りと操作に使います。", a11y, "ユーザー補助を開く", {
-            Permissions.openAccessibilitySettings(context)
-        }) {
-            TextButton(onClick = { Permissions.openAppDetails(context) }) { Text("制限付き設定を許可（アプリ情報）") }
-        }
-
-        Spacer(Modifier.height(20.dp))
-        SectionTitle("その他")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onRestartSetup, shapes = ButtonDefaults.shapes()) { Text("セットアップをやり直す") }
-            OutlinedButton(onClick = { app.history.clear() }, shapes = ButtonDefaults.shapes()) { Text("履歴を消去") }
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            "Pixel Operator ${BuildConfig.VERSION_NAME}\nモデル: Google Gemma 4（Apache 2.0） / 実行環境: LiteRT-LM\nすべての処理は端末内で行われます。",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(140.dp))
     }
 }
 
-/** Material 3 Expressive connected button group (single choice). */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ConnectedChoice(options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-    ) {
-        options.forEachIndexed { index, label ->
-            ToggleButton(
-                checked = index == selectedIndex,
-                onCheckedChange = { onSelect(index) },
-                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
-                shapes = when (index) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                },
-            ) { Text(label) }
-        }
-    }
+private fun SwitchItem(
+    index: Int,
+    count: Int,
+    icon: ImageVector,
+    shape: RoundedPolygon,
+    title: String,
+    description: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = rememberHaptics()
+    SegmentedListItem(
+        checked = checked,
+        onCheckedChange = { haptics.toggle(it); onChange(it) },
+        shapes = ListItemDefaults.segmentedShapes(index, count),
+        leadingContent = {
+            MorphingShape(
+                if (checked) shape else MaterialShapes.Square, 40.dp,
+                if (checked) scheme.primaryContainer else scheme.surfaceContainerHighest,
+            ) {
+                Icon(icon, null, tint = if (checked) scheme.onPrimaryContainer else scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            }
+        },
+        supportingContent = { Text(description) },
+        trailingContent = {
+            Switch(
+                checked = checked,
+                onCheckedChange = null,
+                thumbContent = if (checked) {
+                    { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
+                } else null,
+            )
+        },
+    ) { Text(title, style = MaterialTheme.typography.titleMediumEmphasized) }
+}
+
+@Composable
+private fun PermissionItem(
+    index: Int,
+    count: Int,
+    icon: ImageVector,
+    title: String,
+    description: String,
+    granted: Boolean,
+    onAction: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = rememberHaptics()
+    SegmentedListItem(
+        onClick = { haptics.click(); onAction() },
+        enabled = !granted,
+        shapes = ListItemDefaults.segmentedShapes(index, count),
+        leadingContent = {
+            MorphingShape(
+                if (granted) MaterialShapes.Cookie9Sided else MaterialShapes.Square, 40.dp,
+                if (granted) scheme.primary else scheme.secondaryContainer,
+            ) {
+                Icon(
+                    if (granted) Icons.Rounded.Check else icon, null,
+                    tint = if (granted) scheme.onPrimary else scheme.onSecondaryContainer, modifier = Modifier.size(20.dp),
+                )
+            }
+        },
+        supportingContent = { Text(if (granted) "許可済み" else description) },
+        trailingContent = if (granted) null else {
+            { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }
+        },
+    ) { Text(title, style = MaterialTheme.typography.titleMediumEmphasized) }
+}
+
+@Composable
+private fun ActionItem(index: Int, count: Int, icon: ImageVector, title: String, description: String, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = ListItemDefaults.segmentedShapes(index, count),
+        leadingContent = {
+            MorphingShape(MaterialShapes.Cookie4Sided, 40.dp, scheme.secondaryContainer) {
+                Icon(icon, null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
+            }
+        },
+        supportingContent = { Text(description) },
+        trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) },
+    ) { Text(title, style = MaterialTheme.typography.titleMediumEmphasized) }
 }

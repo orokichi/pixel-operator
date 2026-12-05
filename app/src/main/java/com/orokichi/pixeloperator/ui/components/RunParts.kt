@@ -2,8 +2,19 @@
 
 package com.orokichi.pixeloperator.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -119,81 +130,107 @@ fun ActionKind.container(): Pair<Color, Color> {
 @Composable
 fun ActionBadge(kind: ActionKind, size: Dp, text: String = "", modifier: Modifier = Modifier) {
     val (bg, fg) = kind.container()
-    val animated by animateColorAsState(bg, label = "badge")
-    ShapeBadge(kind.shape(), size, animated, modifier) {
-        Icon(kind.icon(text), null, tint = fg, modifier = Modifier.size(size * 0.5f))
+    MorphingShape(kind.shape(), size, bg, modifier) {
+        AnimatedContent(
+            targetState = kind.icon(text),
+            transitionSpec = {
+                (scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.4f) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec())) togetherWith
+                    fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+            },
+            label = "badgeIcon",
+        ) { icon -> Icon(icon, null, tint = fg, modifier = Modifier.size(size * 0.48f)) }
     }
 }
 
-/** Reasoning text that is two lines when collapsed and expands on tap. */
+/** Reasoning text: two lines collapsed, expands on tap with a spatial spring. */
 @Composable
 fun ReasoningBlock(text: String, modifier: Modifier = Modifier, initiallyExpanded: Boolean = false, onColor: Color? = null) {
     var expanded by rememberSaveable(text.hashCode()) { mutableStateOf(initiallyExpanded) }
     val scheme = MaterialTheme.colorScheme
     val tint = onColor ?: scheme.onSurfaceVariant
+    val haptics = rememberHaptics()
     Surface(
-        onClick = { expanded = !expanded },
-        shape = MaterialTheme.shapes.medium,
-        color = scheme.surfaceContainerHighest.copy(alpha = if (onColor != null) 0.35f else 1f),
+        onClick = { expanded = !expanded; haptics.toggle(expanded) },
+        shape = MaterialTheme.shapes.large,
+        color = if (onColor != null) onColor.copy(alpha = 0.08f) else scheme.surfaceContainerHighest,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp).animateContentSize(), verticalAlignment = Alignment.Top) {
-            Icon(Icons.Rounded.Psychology, null, tint = tint, modifier = Modifier.size(18.dp).padding(top = 1.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text,
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = JapaneseFamily,
-                color = tint,
-                maxLines = if (expanded) Int.MAX_VALUE else 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(Icons.Rounded.Psychology, null, tint = tint, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("考え", style = MaterialTheme.typography.labelMediumEmphasized, color = tint)
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = JapaneseFamily,
+                    color = tint,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val turn by animateFloatAsState(if (expanded) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "chev")
+            Icon(
+                Icons.Rounded.ExpandMore, if (expanded) "閉じる" else "開く", tint = tint,
+                modifier = Modifier.graphicsLayer { rotationZ = turn },
             )
-            Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (expanded) "閉じる" else "開く", tint = tint)
         }
     }
 }
 
-/** Error banner: friendly message + what happens next, with technical details collapsed. */
+/** Error banner (v1.1.1): friendly message + what happens next, technical details collapsed. */
 @Composable
 fun ErrorBanner(message: String, recovery: String, detail: String, modifier: Modifier = Modifier) {
     var expanded by rememberSaveable(message.hashCode() + detail.hashCode()) { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.large, color = scheme.errorContainer, modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp).animateContentSize()) {
+    Surface(shape = MaterialTheme.shapes.largeIncreased, color = scheme.errorContainer, modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.ErrorOutline, null, tint = scheme.onErrorContainer, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(10.dp))
+                ShapeBadge(MaterialShapes.Slanted, 40.dp, scheme.error) {
+                    Icon(Icons.Rounded.ErrorOutline, null, tint = scheme.onError, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("エラー · $recovery", style = MaterialTheme.typography.labelMedium, color = scheme.onErrorContainer.copy(alpha = 0.8f))
-                    Text(message, style = MaterialTheme.typography.titleSmall, fontFamily = JapaneseFamily, color = scheme.onErrorContainer)
+                    Text("エラー · $recovery", style = MaterialTheme.typography.labelMediumEmphasized, color = scheme.onErrorContainer.copy(alpha = 0.85f))
+                    Text(message, style = MaterialTheme.typography.titleSmallEmphasized, fontFamily = JapaneseFamily, color = scheme.onErrorContainer)
                 }
                 if (detail.isNotBlank()) {
-                    Surface(onClick = { expanded = !expanded }, shape = MaterialTheme.shapes.small, color = Color.Transparent) {
-                        Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("詳細", style = MaterialTheme.typography.labelMedium, color = scheme.onErrorContainer)
-                            Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = scheme.onErrorContainer)
-                        }
+                    TextButton(
+                        onClick = { expanded = !expanded },
+                        colors = ButtonDefaults.textButtonColors(contentColor = scheme.onErrorContainer),
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text("詳細")
+                        Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
                     }
                 }
             }
             if (expanded && detail.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onErrorContainer.copy(alpha = 0.8f))
+                Spacer(Modifier.height(8.dp))
+                Surface(shape = MaterialTheme.shapes.medium, color = scheme.onErrorContainer.copy(alpha = 0.08f)) {
+                    Text(
+                        detail, Modifier.padding(10.dp).fillMaxWidth(),
+                        style = MaterialTheme.typography.bodySmall, color = scheme.onErrorContainer.copy(alpha = 0.85f),
+                    )
+                }
             }
         }
     }
 }
 
-/** Technical detail line that stays collapsed until tapped (used in the history log). */
+/** Technical detail line that stays collapsed until tapped (history log). */
 @Composable
 fun CollapsibleDetail(detail: String, modifier: Modifier = Modifier) {
     var expanded by rememberSaveable(detail.hashCode()) { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
-    Column(modifier.animateContentSize()) {
+    Column(modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
         Surface(onClick = { expanded = !expanded }, shape = MaterialTheme.shapes.small, color = Color.Transparent) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (expanded) "詳細を閉じる" else "詳細を表示", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+                Text(if (expanded) "詳細を閉じる" else "詳細を表示", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                 Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
             }
         }
@@ -201,23 +238,34 @@ fun CollapsibleDetail(detail: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Segmented progress: one rounded segment per plan step; the current one is emphasized. */
+/**
+ * Segmented plan progress: one pill per plan step. Done = primary, current = tertiary and wider
+ * (springs open), pending = track. Height and width animate with the spatial spring.
+ */
 @Composable
-fun PlanSegments(count: Int, current: Int, finished: Boolean, modifier: Modifier = Modifier) {
+fun PlanSegments(count: Int, current: Int, finished: Boolean, modifier: Modifier = Modifier, error: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
-    Row(modifier.fillMaxWidth().height(10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(
+        modifier.fillMaxWidth().height(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         repeat(count) { i ->
+            val isCurrent = i == current && !finished
             val color by animateColorAsState(
                 when {
                     finished || i < current -> scheme.primary
-                    i == current -> scheme.tertiary
-                    else -> scheme.surfaceContainerHighest
+                    isCurrent && error -> scheme.error
+                    isCurrent -> scheme.tertiary
+                    else -> scheme.secondaryContainer
                 },
+                MaterialTheme.motionScheme.defaultEffectsSpec(),
                 label = "seg",
             )
+            val weight by animateFloatAsState(if (isCurrent) 2.2f else 1f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "w")
+            val h by animateDpAsState(if (isCurrent) 14.dp else 8.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "h")
             Box(
-                Modifier.weight(if (i == current && !finished) 1.6f else 1f).height(if (i == current && !finished) 10.dp else 6.dp)
-                    .align(Alignment.CenterVertically)
+                Modifier.weight(weight).height(h)
                     .clip(RoundedCornerShape(50))
                     .background(color)
             )
@@ -225,23 +273,31 @@ fun PlanSegments(count: Int, current: Int, finished: Boolean, modifier: Modifier
     }
 }
 
-/** Numbered plan step row used by the plan sheet and the run card. */
+private val stepShapes = listOf(
+    MaterialShapes.Cookie4Sided, MaterialShapes.Cookie6Sided, MaterialShapes.Clover4Leaf,
+    MaterialShapes.Sunny, MaterialShapes.Pentagon, MaterialShapes.Gem, MaterialShapes.Arch,
+)
+
+fun stepShape(index: Int) = stepShapes[index.mod(stepShapes.size)]
+
+/** Numbered plan step row used by the plan sheet, the run card and the run detail. */
 @Composable
-fun PlanStepRow(index: Int, text: String, state: StepState = StepState.PENDING) {
+fun PlanStepRow(index: Int, text: String, state: StepState = StepState.PENDING, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    val shapes = listOf(MaterialShapes.Cookie4Sided, MaterialShapes.Cookie6Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Pentagon)
     val (bg, fg) = when (state) {
         StepState.DONE -> scheme.primary to scheme.onPrimary
         StepState.CURRENT -> scheme.tertiary to scheme.onTertiary
         StepState.PENDING -> scheme.secondaryContainer to scheme.onSecondaryContainer
     }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        ShapeBadge(shapes[index % shapes.size], 36.dp, bg) {
-            Text("${index + 1}", style = MaterialTheme.typography.labelLarge, color = fg)
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        MorphingShape(if (state == StepState.DONE) MaterialShapes.Sunny else stepShape(index), 36.dp, bg) {
+            if (state == StepState.DONE) Icon(Icons.Rounded.Check, null, tint = fg, modifier = Modifier.size(18.dp))
+            else Text("${index + 1}", style = MaterialTheme.typography.labelLargeEmphasized, color = fg)
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(14.dp))
         Text(
-            text, style = if (state == StepState.CURRENT) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge,
+            text,
+            style = if (state == StepState.CURRENT) MaterialTheme.typography.titleSmallEmphasized else MaterialTheme.typography.bodyLarge,
             fontFamily = JapaneseFamily,
             color = if (state == StepState.DONE) scheme.onSurfaceVariant else scheme.onSurface,
             modifier = Modifier.weight(1f),
@@ -255,14 +311,14 @@ enum class StepState { DONE, CURRENT, PENDING }
 @Composable
 fun PrivacyNote(modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.large, color = scheme.surfaceContainerHigh, modifier = modifier.fillMaxWidth()) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            ShapeBadge(MaterialShapes.Clover4Leaf, 36.dp, scheme.secondaryContainer) {
-                Icon(Icons.Rounded.Lock, null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(18.dp))
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainerLow, modifier = modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            ShapeBadge(MaterialShapes.Clover4Leaf, 40.dp, scheme.secondaryContainer) {
+                Icon(Icons.Rounded.Lock, null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text("すべて端末内で処理", style = MaterialTheme.typography.titleSmall)
+                Text("すべて端末内で処理", style = MaterialTheme.typography.titleSmallEmphasized)
                 Text(
                     "パスワードなどの機密情報も扱えます。画面の内容や入力した情報が端末の外に送られることはありません。",
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
@@ -270,4 +326,15 @@ fun PrivacyNote(modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/** Section header: emphasized label in primary, generous top spacing (content grouping). */
+@Composable
+fun SectionHeader(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier = modifier.padding(start = 8.dp, top = 24.dp, bottom = 10.dp),
+        style = MaterialTheme.typography.titleSmallEmphasized,
+        color = MaterialTheme.colorScheme.primary,
+    )
 }
