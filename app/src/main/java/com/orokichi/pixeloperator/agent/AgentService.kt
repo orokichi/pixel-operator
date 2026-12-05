@@ -9,7 +9,6 @@ import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 /**
@@ -50,7 +49,7 @@ class AgentService : LifecycleService() {
             val nm = getSystemService(NotificationManager::class.java)
             var sawActive = false
             var confirmShown = false
-            AgentController.state.conflate().collect { s ->
+            AgentController.state.collect { s ->
                 if (s.active) {
                     sawActive = true
                     nm.notify(NOTIFICATION_ID, LiveUpdate.running(this@AgentService, s))
