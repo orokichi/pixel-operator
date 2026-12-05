@@ -33,7 +33,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -105,15 +106,14 @@ fun SettingsScreen(onRestartSetup: () -> Unit) {
     val spec = settings.model
     val downloaded = rev >= 0 && app.models.isDownloaded(spec)
     val scheme = MaterialTheme.colorScheme
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = scheme.surface,
         topBar = {
-            LargeFlexibleTopAppBar(
+            TopAppBar(
                 title = { Text("設定") },
-                subtitle = { Text("${spec.title} · ${settings.backend.label}") },
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -129,14 +129,13 @@ fun SettingsScreen(onRestartSetup: () -> Unit) {
                 selectedIndex = ModelSpec.entries.indexOf(spec),
                 onSelect = { i -> update { it.copy(modelId = ModelSpec.entries[i].id) } },
                 icons = ModelSpec.entries.map { Icons.Rounded.Memory },
-                height = ButtonDefaults.MediumContainerHeight,
             )
             Text(
                 spec.tagline, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 12.dp),
             )
-            Surface(shape = MaterialTheme.shapes.extraLargeIncreased, color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(shape = MaterialTheme.shapes.medium, color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     DownloadPanel(
                         spec = spec,
                         state = if ((dl as? DownloadState.Running)?.model == spec || (dl as? DownloadState.Failed)?.model == spec) dl else DownloadState.Idle,
@@ -152,7 +151,7 @@ fun SettingsScreen(onRestartSetup: () -> Unit) {
                         OutlinedButton(
                             onClick = { haptics.reject(); scope.launch { LlmRuntime.release(); app.models.delete(spec) } },
                             shapes = ButtonDefaults.shapes(),
-                        ) { Text("このモデルを削除（${formatBytes(spec.sizeBytes)} 解放）") }
+                        ) { Text("このモデルを削除（${formatBytes(spec.sizeBytes)} 解放）", textAlign = TextAlign.Center) }
                     }
                 }
             }
@@ -174,11 +173,11 @@ fun SettingsScreen(onRestartSetup: () -> Unit) {
             SectionHeader("ステップ上限")
             var slider by remember { mutableFloatStateOf(settings.stepLimit.toFloat()) }
             LaunchedEffect(settings.stepLimit) { slider = settings.stepLimit.toFloat() }
-            Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp)) {
+            Surface(shape = MaterialTheme.shapes.medium, color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text("${slider.toInt()}", style = MaterialTheme.typography.displaySmallEmphasized, color = scheme.primary)
-                        Text(" 操作まで", style = MaterialTheme.typography.titleMedium, color = scheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                        Text("${slider.toInt()}", style = MaterialTheme.typography.titleLarge, color = scheme.primary)
+                        Text(" 操作まで", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 2.dp))
                     }
                     Slider(
                         value = slider,
@@ -256,7 +255,7 @@ fun SettingsScreen(onRestartSetup: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
-            Spacer(Modifier.height(padding.calculateBottomPadding() + 140.dp))
+            Spacer(Modifier.height(padding.calculateBottomPadding() + 24.dp))
         }
     }
 
@@ -315,7 +314,7 @@ private fun SwitchItem(
                 } else null,
             )
         },
-    ) { Text(title, style = MaterialTheme.typography.titleMediumEmphasized) }
+    ) { Text(title, style = MaterialTheme.typography.titleMedium) }
 }
 
 @Composable
@@ -348,7 +347,7 @@ private fun PermissionItem(
         trailingContent = if (granted) null else {
             { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }
         },
-    ) { Text(title, style = MaterialTheme.typography.titleMediumEmphasized) }
+    ) { Text(title, style = MaterialTheme.typography.titleMedium) }
 }
 
 @Composable
@@ -364,5 +363,5 @@ private fun ActionItem(index: Int, count: Int, icon: ImageVector, title: String,
         },
         supportingContent = { Text(description) },
         trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) },
-    ) { Text(title, style = MaterialTheme.typography.titleMediumEmphasized) }
+    ) { Text(title, style = MaterialTheme.typography.titleMedium) }
 }

@@ -10,7 +10,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -73,24 +75,25 @@ fun PermissionRow(
     )
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = if (granted) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.medium,
         color = container,
     ) {
-        Column(Modifier.padding(18.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
+        Column(Modifier.padding(16.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MorphingShape(
                     target = if (granted) MaterialShapes.Cookie9Sided else MaterialShapes.Square,
-                    size = 52.dp,
+                    size = 40.dp,
                     color = if (granted) scheme.primary else scheme.secondaryContainer,
                 ) {
                     Icon(
                         if (granted) Icons.Rounded.Check else icon, null,
                         tint = if (granted) scheme.onPrimary else scheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
+                    Text(title, style = MaterialTheme.typography.titleMedium)
                     Text(
                         if (granted) "許可済み" else description,
                         style = MaterialTheme.typography.bodyMedium,
@@ -104,12 +107,11 @@ fun PermissionRow(
                 exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec()),
             ) {
                 Column {
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                     Button(
                         onClick = { haptics.click(); onAction() }, shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight),
-                        contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
-                    ) { Text(actionLabel, style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight)) }
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(actionLabel, textAlign = TextAlign.Center) }
                     extra()
                 }
             }
@@ -133,15 +135,15 @@ fun ModelChoiceCard(
         if (selected) scheme.primaryContainer else scheme.surfaceContainer,
         MaterialTheme.motionScheme.defaultEffectsSpec(), label = "model",
     )
-    val scale by animateFloatAsState(if (selected) 1f else 0.97f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "s")
     Surface(
         selected = selected,
         onClick = { haptics.tick(); onSelect() },
-        modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale },
-        shape = if (selected) MaterialTheme.shapes.extraLargeIncreased else MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
         color = container,
+        border = if (selected) BorderStroke(2.dp, scheme.primary) else null,
     ) {
-        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             MorphingShape(
                 target = when {
                     selected && spec == ModelSpec.E2B -> MaterialShapes.Cookie9Sided
@@ -149,21 +151,21 @@ fun ModelChoiceCard(
                     spec == ModelSpec.E2B -> MaterialShapes.Pill
                     else -> MaterialShapes.Clover4Leaf
                 },
-                size = 60.dp,
+                size = 40.dp,
                 color = if (selected) scheme.primary else scheme.tertiaryContainer,
             ) {
-                Icon(Icons.Rounded.Memory, null, tint = if (selected) scheme.onPrimary else scheme.onTertiaryContainer)
+                Icon(Icons.Rounded.Memory, null, tint = if (selected) scheme.onPrimary else scheme.onTertiaryContainer, modifier = Modifier.size(20.dp))
             }
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(spec.title, style = MaterialTheme.typography.titleLargeEmphasized)
+                    Text(spec.title, style = MaterialTheme.typography.titleMedium)
                     if (recommended) {
                         Spacer(Modifier.width(8.dp))
                         Surface(shape = MaterialTheme.shapes.small, color = scheme.tertiary) {
                             Text(
                                 "推奨", Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelMediumEmphasized, color = scheme.onTertiary,
+                                style = MaterialTheme.typography.labelMedium, color = scheme.onTertiary,
                             )
                         }
                     }
@@ -204,50 +206,49 @@ fun DownloadPanel(
     val haptics = rememberHaptics()
     val running = state as? DownloadState.Running
     val density = LocalDensity.current
-    val thick = with(density) { Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round) }
+    val thick = with(density) { Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round) }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth().animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
     ) {
-        Box(Modifier.size(220.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
             when {
-                downloaded -> MorphingShape(MaterialShapes.Sunny, 196.dp, scheme.primaryContainer) {
-                    Icon(Icons.Rounded.Check, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(72.dp))
+                downloaded -> MorphingShape(MaterialShapes.Sunny, 72.dp, scheme.primaryContainer) {
+                    Icon(Icons.Rounded.Check, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(32.dp))
                 }
                 running != null -> {
                     val animated by animateFloatAsState(running.fraction, MaterialTheme.motionScheme.slowEffectsSpec(), label = "dl")
                     CircularWavyProgressIndicator(
                         progress = { animated },
-                        modifier = Modifier.size(208.dp),
+                        modifier = Modifier.size(104.dp),
                         stroke = thick,
                         trackStroke = thick,
-                        wavelength = 28.dp,
                     )
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${(running.fraction * 100).toInt()}%", style = MaterialTheme.typography.displayMediumEmphasized, color = scheme.primary)
-                        Text("ダウンロード中", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+                        Text("${(running.fraction * 100).toInt()}%", style = MaterialTheme.typography.headlineSmall, color = scheme.primary)
                     }
                 }
                 else -> MorphingShape(
                     if (state is DownloadState.Failed) MaterialShapes.Slanted else MaterialShapes.Cookie6Sided,
-                    184.dp,
+                    72.dp,
                     if (state is DownloadState.Failed) scheme.errorContainer else scheme.secondaryContainer,
                 ) {
                     Icon(
                         Icons.Rounded.Download, null,
                         tint = if (state is DownloadState.Failed) scheme.onErrorContainer else scheme.onSecondaryContainer,
-                        modifier = Modifier.size(64.dp),
+                        modifier = Modifier.size(32.dp),
                     )
                 }
             }
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(12.dp))
         when {
-            downloaded -> Text("${spec.title} の準備ができました", style = MaterialTheme.typography.titleLargeEmphasized)
+            downloaded -> Text("${spec.title} の準備ができました", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             running != null -> {
+                Text("ダウンロード中", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
                 Text(
                     "${formatBytes(running.downloaded)} / ${formatBytes(running.total)}",
-                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    style = MaterialTheme.typography.titleMedium,
                 )
                 val mbps = running.bytesPerSecond / 1_000_000.0
                 val remain = if (running.bytesPerSecond > 0) (running.total - running.downloaded) / running.bytesPerSecond else -1
@@ -264,12 +265,11 @@ fun DownloadPanel(
                 Spacer(Modifier.height(16.dp))
                 FilledTonalButton(
                     onClick = { haptics.click(); onCancel() }, shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.height(ButtonDefaults.MediumContainerHeight),
-                    contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                 ) {
-                    Icon(Icons.Rounded.Pause, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("一時停止", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
+                    Icon(Icons.Rounded.Pause, null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text("一時停止")
                 }
             }
             else -> {
@@ -296,15 +296,12 @@ fun DownloadPanel(
                 Spacer(Modifier.height(16.dp))
                 Button(
                     onClick = { haptics.confirm(); onStart() }, enabled = enough, shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight),
-                    contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                 ) {
-                    Icon(Icons.Rounded.Download, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (partialBytes > 0 || state is DownloadState.Failed) "再開する" else "ダウンロードを開始",
-                        style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight),
-                    )
+                    Icon(Icons.Rounded.Download, null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(if (partialBytes > 0 || state is DownloadState.Failed) "再開する" else "ダウンロードを開始")
                 }
             }
         }

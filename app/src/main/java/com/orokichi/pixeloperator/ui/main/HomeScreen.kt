@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 
 package com.orokichi.pixeloperator.ui.main
 
@@ -16,9 +16,17 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,7 +43,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
@@ -52,7 +59,6 @@ import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -65,10 +71,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -91,7 +93,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.graphics.shapes.RoundedPolygon
 import com.orokichi.pixeloperator.PixelOperatorApp
 import com.orokichi.pixeloperator.agent.ActionKind
 import com.orokichi.pixeloperator.agent.AgentController
@@ -104,11 +105,9 @@ import com.orokichi.pixeloperator.model.ModelSpec
 import com.orokichi.pixeloperator.ui.Permissions
 import com.orokichi.pixeloperator.ui.components.ActionBadge
 import com.orokichi.pixeloperator.ui.components.ActionGroup
-import com.orokichi.pixeloperator.ui.components.ConnectedChoice
 import com.orokichi.pixeloperator.ui.components.ErrorBanner
 import com.orokichi.pixeloperator.ui.components.GroupAction
 import com.orokichi.pixeloperator.ui.components.GroupStyle
-import com.orokichi.pixeloperator.ui.components.MorphButton
 import com.orokichi.pixeloperator.ui.components.MorphingShape
 import com.orokichi.pixeloperator.ui.components.PlanSegments
 import com.orokichi.pixeloperator.ui.components.PlanStepRow
@@ -121,14 +120,14 @@ import com.orokichi.pixeloperator.ui.components.rememberHaptics
 import com.orokichi.pixeloperator.ui.components.stepShape
 import com.orokichi.pixeloperator.ui.theme.JapaneseFamily
 
-private data class Suggestion(val text: String, val icon: ImageVector, val shape: RoundedPolygon)
+private data class Suggestion(val label: String, val text: String, val icon: ImageVector)
 
 private val suggestions = listOf(
-    Suggestion("設定を開いてダークモードをオンにして", Icons.Rounded.DarkMode, MaterialShapes.Cookie6Sided),
-    Suggestion("Chrome で明日の天気を調べて", Icons.Rounded.WbSunny, MaterialShapes.Sunny),
-    Suggestion("時計アプリで 7:00 のアラームを追加して", Icons.Rounded.Alarm, MaterialShapes.Clover4Leaf),
-    Suggestion("カレンダーで今日の予定を確認して", Icons.Rounded.CalendarMonth, MaterialShapes.Pentagon),
-    Suggestion("YouTube で lo-fi を検索して", Icons.Rounded.MusicNote, MaterialShapes.Gem),
+    Suggestion("ダークモード", "設定を開いてダークモードをオンにして", Icons.Rounded.DarkMode),
+    Suggestion("明日の天気", "Chrome で明日の天気を調べて", Icons.Rounded.WbSunny),
+    Suggestion("アラーム 7:00", "時計アプリで 7:00 のアラームを追加して", Icons.Rounded.Alarm),
+    Suggestion("今日の予定", "カレンダーで今日の予定を確認して", Icons.Rounded.CalendarMonth),
+    Suggestion("YouTube 検索", "YouTube で lo-fi を検索して", Icons.Rounded.MusicNote),
 )
 
 @Composable
@@ -163,9 +162,9 @@ fun HomeScreen(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
     ) {
-        Spacer(Modifier.height(12.dp))
-        HomeHeader(spec.title, ready, agent)
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
+        HomeHeader(spec.title, modelReady, ready)
+        Spacer(Modifier.height(16.dp))
 
         AnimatedVisibility(
             !ready,
@@ -217,7 +216,7 @@ fun HomeScreen(
         if (recent.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionHeader("最近の実行", Modifier.weight(1f))
-                TextButton(onClick = onOpenHistory, shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(top = 12.dp)) {
+                TextButton(onClick = onOpenHistory, shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(top = 8.dp)) {
                     Text("すべて見る")
                     Spacer(Modifier.width(4.dp))
                     Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, modifier = Modifier.size(18.dp))
@@ -229,7 +228,7 @@ fun HomeScreen(
         }
         Spacer(Modifier.height(16.dp))
         PrivacyNote()
-        Spacer(Modifier.height(132.dp))
+        Spacer(Modifier.height(24.dp))
     }
 
     if (planState.phase != PlanPhase.IDLE) {
@@ -248,12 +247,8 @@ fun HomeScreen(
         LaunchedEffect(text) { haptics.click() }
         AlertDialog(
             onDismissRequest = {},
-            icon = {
-                MorphingShape(MaterialShapes.Gem, 56.dp, scheme.secondaryContainer) {
-                    Icon(Icons.Rounded.VerifiedUser, null, tint = scheme.onSecondaryContainer)
-                }
-            },
-            title = { Text("操作の確認", style = MaterialTheme.typography.headlineSmallEmphasized) },
+            icon = { Icon(Icons.Rounded.VerifiedUser, null) },
+            title = { Text("操作の確認") },
             text = { Text(text, fontFamily = JapaneseFamily, style = MaterialTheme.typography.bodyLarge) },
             confirmButton = {
                 Button(
@@ -271,42 +266,36 @@ fun HomeScreen(
     }
 }
 
+/** Clear header: app name, what it does in one line, and a small model status chip. */
 @Composable
-private fun HomeHeader(modelTitle: String, ready: Boolean, agent: AgentUiState) {
+private fun HomeHeader(modelTitle: String, modelReady: Boolean, ready: Boolean) {
     val scheme = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
+    Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         Column(Modifier.weight(1f)) {
-            Text("Pixel Operator", style = MaterialTheme.typography.labelLargeEmphasized, color = scheme.primary)
+            Text("Pixel Operator", style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(2.dp))
-            AnimatedContent(
-                targetState = when {
-                    agent.active -> "実行中"
-                    agent.phase == AgentPhase.FINISHED -> "完了しました"
-                    else -> "何をしますか？"
-                },
-                transitionSpec = {
-                    (slideInVertically(AppMotion.defaultSpatialSpec()) { it / 2 } + fadeIn(AppMotion.defaultEffectsSpec())) togetherWith
-                        (slideOutVertically(AppMotion.defaultSpatialSpec()) { -it / 2 } + fadeOut(AppMotion.fastEffectsSpec()))
-                },
-                label = "greeting",
-            ) { t -> Text(t, style = MaterialTheme.typography.displaySmallEmphasized) }
+            Text(
+                "指示すると Gemma がスマホを操作します",
+                style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+            )
         }
-        Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainerHigh) {
-            Row(Modifier.padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                MorphingShape(
-                    if (ready) MaterialShapes.Cookie9Sided else MaterialShapes.Slanted, 28.dp,
-                    if (ready) scheme.primary else scheme.error,
-                ) {
-                    Icon(
-                        if (ready) Icons.Rounded.Bolt else Icons.Rounded.WarningAmber, null,
-                        tint = if (ready) scheme.onPrimary else scheme.onError, modifier = Modifier.size(16.dp),
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    Text(modelTitle.removePrefix("Gemma 4 "), style = MaterialTheme.typography.labelLargeEmphasized)
-                    Text("オフライン", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                }
+        Spacer(Modifier.width(8.dp))
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = if (ready) scheme.secondaryContainer else scheme.errorContainer,
+            contentColor = if (ready) scheme.onSecondaryContainer else scheme.onErrorContainer,
+            modifier = Modifier.padding(top = 4.dp),
+        ) {
+            Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (ready) Icons.Rounded.Bolt else Icons.Rounded.WarningAmber, null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (modelReady) modelTitle.removePrefix("Gemma 4 ") else "モデル未準備",
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
         }
     }
@@ -316,18 +305,17 @@ private fun HomeHeader(modelTitle: String, ready: Boolean, agent: AgentUiState) 
 private fun ReadinessBanner(text: String, onOpenSettings: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = MaterialTheme.shapes.medium,
         color = scheme.errorContainer,
+        contentColor = scheme.onErrorContainer,
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
     ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            ShapeBadge(MaterialShapes.Slanted, 44.dp, scheme.error) {
-                Icon(Icons.Rounded.WarningAmber, null, tint = scheme.onError, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(14.dp))
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.WarningAmber, null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(text, style = MaterialTheme.typography.titleSmallEmphasized, color = scheme.onErrorContainer)
-                Text("設定から準備できます。", style = MaterialTheme.typography.bodySmall, color = scheme.onErrorContainer)
+                Text(text, style = MaterialTheme.typography.titleSmall)
+                Text("設定から準備できます。", style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.width(8.dp))
             FilledTonalButton(onClick = onOpenSettings, shapes = ButtonDefaults.shapes()) { Text("設定") }
@@ -335,7 +323,7 @@ private fun ReadinessBanner(text: String, onOpenSettings: () -> Unit) {
     }
 }
 
-/** Hero composer: big goal field, suggestion carousel, mode group and the morphing run button. */
+/** Composer: goal field first, then the run button with a small plan switch, then small example chips. */
 @Composable
 private fun Composer(
     goal: String,
@@ -353,125 +341,62 @@ private fun Composer(
     val canRun = enabled && goal.isNotBlank()
 
     Surface(
-        shape = MaterialTheme.shapes.extraLargeIncreased,
-        color = scheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.large,
+        color = scheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(vertical = 20.dp)) {
-            TextField(
+        Column(Modifier.padding(16.dp)) {
+            OutlinedTextField(
                 value = goal,
                 onValueChange = onGoal,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).focusRequester(focus),
-                minLines = 3, maxLines = 6,
-                textStyle = MaterialTheme.typography.headlineSmall.copy(fontFamily = JapaneseFamily),
-                placeholder = {
-                    Text(
-                        "例: 設定を開いて Wi-Fi をオフにして",
-                        style = MaterialTheme.typography.headlineSmall, fontFamily = JapaneseFamily,
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    )
-                },
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                label = { Text("やりたいこと") },
+                placeholder = { Text("例: 設定を開いて Wi-Fi をオフにして", fontFamily = JapaneseFamily) },
+                minLines = 2, maxLines = 6,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = JapaneseFamily),
+                shape = MaterialTheme.shapes.small,
             )
-            Spacer(Modifier.height(8.dp))
-            SuggestionCarousel { s -> haptics.tick(); onGoal(s) }
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    ConnectedChoice(
-                        options = listOf("すぐ実行", "プラン"),
-                        selectedIndex = if (planMode) 1 else 0,
-                        onSelect = { onPlanMode(it == 1) },
-                        icons = listOf(Icons.Rounded.Bolt, Icons.Rounded.Checklist),
-                        height = ButtonDefaults.MediumContainerHeight,
-                    )
-                    AnimatedContent(
-                        targetState = planMode,
-                        transitionSpec = { fadeIn(AppMotion.defaultEffectsSpec()) togetherWith fadeOut(AppMotion.fastEffectsSpec()) },
-                        label = "modeHint",
-                    ) { p ->
-                        Text(
-                            if (p) "Gemma が先に手順を提案します" else "すぐに操作を始めます",
-                            style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 8.dp, start = 4.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(16.dp))
-                MorphButton(
-                    onClick = { haptics.confirm(); onRun() },
-                    size = 88.dp,
-                    color = if (planMode) scheme.tertiary else scheme.primary,
-                    enabled = canRun,
-                    rest = if (planMode) MaterialShapes.Clover4Leaf else MaterialShapes.Cookie9Sided,
-                    pressed = if (planMode) MaterialShapes.Clover8Leaf else MaterialShapes.Circle,
-                    disabledShape = MaterialShapes.Square,
-                    contentDescription = if (planMode) "プランを作成" else "実行する",
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).heightIn(min = 48.dp)
+                        .toggleable(value = planMode, role = Role.Switch, onValueChange = { haptics.toggle(it); onPlanMode(it) }),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val tint by animateColorAsState(
-                        when {
-                            !canRun -> scheme.onSurfaceVariant.copy(alpha = 0.6f)
-                            planMode -> scheme.onTertiary
-                            else -> scheme.onPrimary
-                        },
-                        MaterialTheme.motionScheme.defaultEffectsSpec(), label = "runTint",
+                    Switch(checked = planMode, onCheckedChange = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("先に手順を確認", style = MaterialTheme.typography.bodyMedium)
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = { haptics.confirm(); onRun() },
+                    enabled = canRun,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                ) {
+                    Icon(
+                        if (planMode) Icons.Rounded.Checklist else Icons.Rounded.PlayArrow, null,
+                        modifier = Modifier.size(ButtonDefaults.IconSize),
                     )
-                    AnimatedContent(
-                        targetState = planMode,
-                        transitionSpec = {
-                            scaleIn(AppMotion.fastSpatialSpec(), initialScale = 0.3f) togetherWith
-                                fadeOut(AppMotion.fastEffectsSpec())
-                        },
-                        label = "runIcon",
-                    ) { p ->
-                        Icon(
-                            if (p) Icons.Rounded.Checklist else Icons.Rounded.ArrowUpward,
-                            if (p) "プランを作成" else "実行する",
-                            tint = tint, modifier = Modifier.size(36.dp),
-                        )
-                    }
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(if (planMode) "手順を作成" else "実行")
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SuggestionCarousel(onPick: (String) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val containers = listOf(
-        scheme.primaryContainer to scheme.onPrimaryContainer,
-        scheme.tertiaryContainer to scheme.onTertiaryContainer,
-        scheme.secondaryContainer to scheme.onSecondaryContainer,
-    )
-    HorizontalUncontainedCarousel(
-        state = rememberCarouselState { suggestions.size },
-        itemWidth = 168.dp,
-        itemSpacing = 8.dp,
-        contentPadding = PaddingValues(horizontal = 20.dp),
-        modifier = Modifier.fillMaxWidth().height(124.dp),
-    ) { i ->
-        val s = suggestions[i]
-        val (bg, fg) = containers[i % containers.size]
-        Surface(
-            onClick = { onPick(s.text) },
-            color = bg,
-            modifier = Modifier.fillMaxSize().maskClip(MaterialTheme.shapes.extraLarge),
-        ) {
-            Column(Modifier.padding(14.dp)) {
-                ShapeBadge(s.shape, 34.dp, fg) {
-                    Icon(s.icon, null, tint = bg, modifier = Modifier.size(18.dp))
+            Text(
+                if (planMode) "Gemma が先に手順を提案し、承諾してから操作します" else "すぐに操作を始めます",
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("例", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                suggestions.forEach { s ->
+                    SuggestionChip(
+                        onClick = { haptics.tick(); onGoal(s.text) },
+                        label = { Text(s.label) },
+                        icon = { Icon(s.icon, null, modifier = Modifier.size(SuggestionChipDefaults.IconSize)) },
+                    )
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    s.text, style = MaterialTheme.typography.bodyMedium, fontFamily = JapaneseFamily, color = fg,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
@@ -495,29 +420,24 @@ private fun PlanSheet(
         onDismissRequest = onCancel,
         sheetState = sheetState,
         containerColor = scheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.extraExtraLarge,
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
                 .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                     when (state.phase) {
-                        PlanPhase.GENERATING -> ContainedLoadingIndicator(
-                            Modifier.size(64.dp),
-                            containerColor = scheme.tertiaryContainer,
-                            indicatorColor = scheme.onTertiaryContainer,
-                        )
-                        PlanPhase.ERROR -> MorphingShape(MaterialShapes.Slanted, 60.dp, scheme.errorContainer) {
-                            Icon(Icons.Rounded.WarningAmber, null, tint = scheme.onErrorContainer)
+                        PlanPhase.GENERATING -> LoadingIndicator(Modifier.size(40.dp), color = scheme.tertiary)
+                        PlanPhase.ERROR -> MorphingShape(MaterialShapes.Slanted, 40.dp, scheme.errorContainer) {
+                            Icon(Icons.Rounded.WarningAmber, null, tint = scheme.onErrorContainer, modifier = Modifier.size(20.dp))
                         }
-                        else -> MorphingShape(MaterialShapes.Clover4Leaf, 60.dp, scheme.tertiary) {
-                            Icon(Icons.Rounded.Checklist, null, tint = scheme.onTertiary)
+                        else -> MorphingShape(MaterialShapes.Clover4Leaf, 40.dp, scheme.tertiaryContainer) {
+                            Icon(Icons.Rounded.Checklist, null, tint = scheme.onTertiaryContainer, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         when (state.phase) {
@@ -525,21 +445,21 @@ private fun PlanSheet(
                             PlanPhase.ERROR -> "プランを作成できませんでした"
                             else -> "プランの提案 · ${state.steps.size} ステップ"
                         },
-                        style = MaterialTheme.typography.labelLargeEmphasized, color = scheme.tertiary,
+                        style = MaterialTheme.typography.labelLarge, color = scheme.tertiary,
                     )
                     Text(
                         state.title.ifBlank { state.goal },
-                        style = MaterialTheme.typography.headlineSmallEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleLarge, fontFamily = JapaneseFamily,
                     )
                 }
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
 
             when (state.phase) {
                 PlanPhase.GENERATING -> {
                     LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth(), color = scheme.tertiary)
                     Spacer(Modifier.height(16.dp))
-                    Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = MaterialTheme.shapes.medium, color = scheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                         Text(
                             state.stream.ifBlank { "Gemma が手順を組み立てています…" },
                             style = MaterialTheme.typography.bodyMedium, fontFamily = JapaneseFamily,
@@ -563,13 +483,13 @@ private fun PlanSheet(
                     Column(verticalArrangement = Arrangement.spacedBy(androidx.compose.material3.ListItemDefaults.SegmentedGap)) {
                         state.steps.forEachIndexed { i, s ->
                             val shape = when {
-                                state.steps.size == 1 -> MaterialTheme.shapes.extraLarge
-                                i == 0 -> androidx.compose.foundation.shape.RoundedCornerShape(28.dp, 28.dp, 6.dp, 6.dp)
-                                i == state.steps.lastIndex -> androidx.compose.foundation.shape.RoundedCornerShape(6.dp, 6.dp, 28.dp, 28.dp)
-                                else -> androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
+                                state.steps.size == 1 -> MaterialTheme.shapes.medium
+                                i == 0 -> androidx.compose.foundation.shape.RoundedCornerShape(16.dp, 16.dp, 4.dp, 4.dp)
+                                i == state.steps.lastIndex -> androidx.compose.foundation.shape.RoundedCornerShape(4.dp, 4.dp, 16.dp, 16.dp)
+                                else -> androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
                             }
                             Surface(shape = shape, color = scheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                                PlanStepRow(i, s, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                                PlanStepRow(i, s, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                             }
                         }
                     }
@@ -588,8 +508,9 @@ private fun PlanSheet(
                             OutlinedTextField(
                                 value = feedback, onValueChange = { feedback = it },
                                 modifier = Modifier.weight(1f),
-                                shape = MaterialTheme.shapes.extraLarge,
-                                placeholder = { Text("どう直しますか？ 例: Chrome ではなく Google アプリで") },
+                                shape = MaterialTheme.shapes.small,
+                                label = { Text("どう直しますか？") },
+                                placeholder = { Text("例: Chrome ではなく Google アプリで") },
                                 maxLines = 4,
                             )
                             Spacer(Modifier.width(8.dp))
@@ -597,22 +518,20 @@ private fun PlanSheet(
                                 onClick = { haptics.confirm(); val f = feedback.trim(); feedback = ""; editing = false; onRevise(f) },
                                 enabled = feedback.isNotBlank(),
                                 shapes = androidx.compose.material3.IconButtonDefaults.shapes(),
-                                modifier = Modifier.size(56.dp),
                             ) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, "送信") }
                         }
                     }
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(16.dp))
                     ActionGroup(
                         listOf(
-                            GroupAction("キャンセル", onCancel, Icons.Rounded.Close, GroupStyle.TEXT, weight = 1f),
+                            GroupAction("キャンセル", onCancel, null, GroupStyle.TEXT, weight = 1f),
                             GroupAction("修正", { editing = !editing }, Icons.Rounded.Edit, GroupStyle.TONAL, weight = 1f),
-                            GroupAction("承諾", onAccept, Icons.Rounded.Check, GroupStyle.FILLED, weight = 1.3f),
+                            GroupAction("承諾", onAccept, Icons.Rounded.Check, GroupStyle.FILLED, weight = 1f),
                         ),
-                        height = ButtonDefaults.MediumContainerHeight,
                     )
                 }
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -648,23 +567,23 @@ private fun LiveRunCard(onStop: () -> Unit, onRetry: () -> Unit, onOpen: () -> U
     }
     Surface(
         onClick = onOpen,
-        shape = MaterialTheme.shapes.extraLargeIncreased,
+        shape = MaterialTheme.shapes.large,
         color = container,
         contentColor = onCard,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(20.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
+        Column(Modifier.padding(16.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StatusOrb(s)
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         s.phase.label + if (s.active && s.backend.isNotBlank()) " · ${s.backend}" else "",
-                        style = MaterialTheme.typography.labelLargeEmphasized, color = onCard.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.labelMedium, color = onCard.copy(alpha = 0.8f),
                     )
                     Text(
-                        s.title.ifBlank { s.goal }, style = MaterialTheme.typography.titleLargeEmphasized,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        s.title.ifBlank { s.goal }, style = MaterialTheme.typography.titleMedium, fontFamily = JapaneseFamily,
+                        maxLines = 3, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, "詳細", tint = onCard.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
@@ -677,31 +596,31 @@ private fun LiveRunCard(onStop: () -> Unit, onRetry: () -> Unit, onOpen: () -> U
                     exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
                 ) {
                     val e = s.error
-                    if (e != null) ErrorBanner(e.message, e.recovery.label, e.detail, Modifier.padding(top = 16.dp))
+                    if (e != null) ErrorBanner(e.message, e.recovery.label, e.detail, Modifier.padding(top = 12.dp))
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 CurrentAction(s)
                 if (s.reasoning.isNotBlank()) {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     ReasoningBlock(s.reasoning, onColor = onCard)
                 }
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(12.dp))
                 ProgressSection(s, onCard)
-                Spacer(Modifier.height(18.dp))
-                Button(
+                Spacer(Modifier.height(12.dp))
+                FilledTonalButton(
                     onClick = onStop,
                     shapes = ButtonDefaults.shapes(),
-                    colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError),
-                    contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight, hasStartIcon = true),
-                    modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight),
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = scheme.errorContainer, contentColor = scheme.onErrorContainer),
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(Icons.Rounded.Stop, null, modifier = Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MediumContainerHeight)))
-                    Spacer(Modifier.width(8.dp))
-                    Text("停止", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
+                    Icon(Icons.Rounded.Stop, null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text("停止")
                 }
             } else {
                 if (s.plan.isNotEmpty() && done) {
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(12.dp))
                     PlanSegments(s.plan.size, s.plan.size, finished = true)
                 }
                 val err = s.error
@@ -710,17 +629,17 @@ private fun LiveRunCard(onStop: () -> Unit, onRetry: () -> Unit, onOpen: () -> U
                     ErrorBanner(err.message, err.recovery.label, err.detail)
                 } else if (s.message.isNotBlank()) {
                     Spacer(Modifier.height(16.dp))
-                    Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainerLowest.copy(alpha = 0.7f)) {
+                    Surface(shape = MaterialTheme.shapes.medium, color = scheme.surfaceContainerLowest.copy(alpha = 0.7f)) {
                         Text(
-                            s.message, Modifier.padding(16.dp).fillMaxWidth(),
-                            style = MaterialTheme.typography.bodyLargeEmphasized, fontFamily = JapaneseFamily,
+                            s.message, Modifier.padding(12.dp).fillMaxWidth(),
+                            style = MaterialTheme.typography.bodyLarge, fontFamily = JapaneseFamily,
                             color = scheme.onSurface,
                         )
                     }
                 }
                 Spacer(Modifier.height(16.dp))
                 val actions = buildList {
-                    add(GroupAction(if (done) "新しい指示を入力" else "新しい指示", onDismiss, Icons.Rounded.Edit, GroupStyle.TONAL))
+                    add(GroupAction("新しい指示", onDismiss, Icons.Rounded.Edit, GroupStyle.TONAL))
                     if (!done && s.goal.isNotBlank()) add(GroupAction("再試行", onRetry, Icons.Rounded.Refresh, GroupStyle.FILLED))
                 }
                 ActionGroup(actions)
@@ -733,7 +652,7 @@ private fun LiveRunCard(onStop: () -> Unit, onRetry: () -> Unit, onOpen: () -> U
 @Composable
 private fun StatusOrb(s: AgentUiState) {
     val scheme = MaterialTheme.colorScheme
-    Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
         AnimatedContent(
             targetState = s.active,
             transitionSpec = {
@@ -743,25 +662,21 @@ private fun StatusOrb(s: AgentUiState) {
             label = "orb",
         ) { active ->
             if (active) {
-                ContainedLoadingIndicator(
-                    Modifier.size(64.dp),
-                    containerColor = scheme.primary,
-                    indicatorColor = scheme.onPrimary,
-                )
+                LoadingIndicator(Modifier.size(40.dp), color = scheme.primary)
             } else {
                 val (shape, bg, fg) = when (s.phase) {
                     AgentPhase.FINISHED -> Triple(MaterialShapes.Sunny, scheme.tertiary, scheme.onTertiary)
                     AgentPhase.FAILED -> Triple(MaterialShapes.Slanted, scheme.error, scheme.onError)
                     else -> Triple(MaterialShapes.Square, scheme.secondary, scheme.onSecondary)
                 }
-                MorphingShape(shape, 60.dp, bg) {
+                MorphingShape(shape, 40.dp, bg) {
                     Icon(
                         when (s.phase) {
                             AgentPhase.FINISHED -> Icons.Rounded.Check
                             AgentPhase.FAILED -> Icons.Rounded.WarningAmber
                             else -> Icons.Rounded.Stop
                         },
-                        null, tint = fg, modifier = Modifier.size(28.dp),
+                        null, tint = fg, modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -773,15 +688,15 @@ private fun StatusOrb(s: AgentUiState) {
 private fun CurrentAction(s: AgentUiState) {
     val scheme = MaterialTheme.colorScheme
     val action = s.action
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainerLowest, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(shape = MaterialTheme.shapes.medium, color = scheme.surfaceContainerLowest, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             ActionBadge(
                 if (s.phase == AgentPhase.CONFIRM) ActionKind.CONFIRM else action?.kind ?: ActionKind.THINK,
-                56.dp, action?.text.orEmpty(),
+                36.dp, action?.text.orEmpty(),
             )
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("いまの操作", style = MaterialTheme.typography.labelMediumEmphasized, color = scheme.onSurfaceVariant)
+                Text("いまの操作", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                 AnimatedContent(
                     targetState = if (s.phase == AgentPhase.CONFIRM) "確認待ち" else action?.text ?: s.phase.label,
                     transitionSpec = {
@@ -791,8 +706,8 @@ private fun CurrentAction(s: AgentUiState) {
                     label = "act",
                 ) { t ->
                     Text(
-                        t, style = MaterialTheme.typography.titleLargeEmphasized, fontFamily = JapaneseFamily,
-                        color = scheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        t, style = MaterialTheme.typography.titleMedium, fontFamily = JapaneseFamily,
+                        color = scheme.onSurface,
                     )
                 }
             }
@@ -805,8 +720,8 @@ private fun ProgressSection(s: AgentUiState, onCard: Color) {
     if (s.plan.isNotEmpty()) {
         val current = s.planIndex.coerceIn(0, s.plan.lastIndex)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("ステップ", style = MaterialTheme.typography.labelLargeEmphasized, color = onCard.copy(alpha = 0.8f))
-            Spacer(Modifier.width(6.dp))
+            Text("ステップ", style = MaterialTheme.typography.labelLarge, color = onCard.copy(alpha = 0.8f))
+            Spacer(Modifier.width(4.dp))
             AnimatedContent(
                 targetState = current + 1,
                 transitionSpec = {
@@ -814,8 +729,8 @@ private fun ProgressSection(s: AgentUiState, onCard: Color) {
                         (slideOutVertically(AppMotion.fastSpatialSpec()) { -it } + fadeOut())
                 },
                 label = "stepNo",
-            ) { n -> Text("$n", style = MaterialTheme.typography.titleLargeEmphasized, color = onCard) }
-            Text(" / ${s.plan.size}", style = MaterialTheme.typography.titleMedium, color = onCard.copy(alpha = 0.8f))
+            ) { n -> Text("$n", style = MaterialTheme.typography.labelLarge, color = onCard) }
+            Text(" / ${s.plan.size}", style = MaterialTheme.typography.labelLarge, color = onCard.copy(alpha = 0.8f))
         }
         Spacer(Modifier.height(8.dp))
         PlanSegments(s.plan.size, current, finished = false, error = s.error != null)
@@ -839,7 +754,7 @@ private fun ProgressSection(s: AgentUiState, onCard: Color) {
             color = if (s.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
         )
         Spacer(Modifier.height(8.dp))
-        Text("操作 ${s.step} / 上限 ${s.maxSteps}", style = MaterialTheme.typography.labelLargeEmphasized, color = onCard)
+        Text("操作 ${s.step} / 上限 ${s.maxSteps}", style = MaterialTheme.typography.labelLarge, color = onCard)
     }
 }
 

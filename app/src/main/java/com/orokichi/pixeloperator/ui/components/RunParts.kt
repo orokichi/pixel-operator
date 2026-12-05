@@ -164,13 +164,13 @@ fun ReasoningBlock(text: String, modifier: Modifier = Modifier, initiallyExpande
             Icon(Icons.Rounded.Psychology, null, tint = tint, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("考え", style = MaterialTheme.typography.labelMediumEmphasized, color = tint)
+                Text("考え", style = MaterialTheme.typography.labelMedium, color = tint)
                 Text(
                     text,
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = JapaneseFamily,
                     color = tint,
-                    maxLines = if (expanded) Int.MAX_VALUE else 2,
+                    maxLines = if (expanded) Int.MAX_VALUE else 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -188,16 +188,14 @@ fun ReasoningBlock(text: String, modifier: Modifier = Modifier, initiallyExpande
 fun ErrorBanner(message: String, recovery: String, detail: String, modifier: Modifier = Modifier) {
     var expanded by rememberSaveable(message.hashCode() + detail.hashCode()) { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.largeIncreased, color = scheme.errorContainer, modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
+    Surface(shape = MaterialTheme.shapes.medium, color = scheme.errorContainer, modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ShapeBadge(MaterialShapes.Slanted, 40.dp, scheme.error) {
-                    Icon(Icons.Rounded.ErrorOutline, null, tint = scheme.onError, modifier = Modifier.size(20.dp))
-                }
+                Icon(Icons.Rounded.ErrorOutline, null, tint = scheme.onErrorContainer, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("エラー · $recovery", style = MaterialTheme.typography.labelMediumEmphasized, color = scheme.onErrorContainer.copy(alpha = 0.85f))
-                    Text(message, style = MaterialTheme.typography.titleSmallEmphasized, fontFamily = JapaneseFamily, color = scheme.onErrorContainer)
+                    Text("エラー · $recovery", style = MaterialTheme.typography.labelMedium, color = scheme.onErrorContainer.copy(alpha = 0.85f))
+                    Text(message, style = MaterialTheme.typography.bodyMedium, fontFamily = JapaneseFamily, color = scheme.onErrorContainer)
                 }
                 if (detail.isNotBlank()) {
                     TextButton(
@@ -247,7 +245,7 @@ fun CollapsibleDetail(detail: String, modifier: Modifier = Modifier) {
 fun PlanSegments(count: Int, current: Int, finished: Boolean, modifier: Modifier = Modifier, error: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        modifier.fillMaxWidth().height(14.dp),
+        modifier.fillMaxWidth().height(8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -263,8 +261,8 @@ fun PlanSegments(count: Int, current: Int, finished: Boolean, modifier: Modifier
                 MaterialTheme.motionScheme.defaultEffectsSpec(),
                 label = "seg",
             )
-            val weight by animateFloatAsState(if (isCurrent) 2.2f else 1f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "w")
-            val h by animateDpAsState(if (isCurrent) 14.dp else 8.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "h")
+            val weight by animateFloatAsState(if (isCurrent) 1.6f else 1f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "w")
+            val h by animateDpAsState(if (isCurrent) 8.dp else 6.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "h")
             Box(
                 Modifier.weight(weight).height(h)
                     .clip(RoundedCornerShape(50))
@@ -291,14 +289,14 @@ fun PlanStepRow(index: Int, text: String, state: StepState = StepState.PENDING, 
         StepState.PENDING -> scheme.secondaryContainer to scheme.onSecondaryContainer
     }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        MorphingShape(if (state == StepState.DONE) MaterialShapes.Sunny else stepShape(index), 36.dp, bg) {
-            if (state == StepState.DONE) Icon(Icons.Rounded.Check, null, tint = fg, modifier = Modifier.size(18.dp))
-            else Text("${index + 1}", style = MaterialTheme.typography.labelLargeEmphasized, color = fg)
+        MorphingShape(if (state == StepState.DONE) MaterialShapes.Sunny else MaterialShapes.Circle, 28.dp, bg) {
+            if (state == StepState.DONE) Icon(Icons.Rounded.Check, null, tint = fg, modifier = Modifier.size(16.dp))
+            else Text("${index + 1}", style = MaterialTheme.typography.labelMedium, color = fg)
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             text,
-            style = if (state == StepState.CURRENT) MaterialTheme.typography.titleSmallEmphasized else MaterialTheme.typography.bodyLarge,
+            style = if (state == StepState.CURRENT) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
             fontFamily = JapaneseFamily,
             color = if (state == StepState.DONE) scheme.onSurfaceVariant else scheme.onSurface,
             modifier = Modifier.weight(1f),
@@ -312,14 +310,12 @@ enum class StepState { DONE, CURRENT, PENDING }
 @Composable
 fun PrivacyNote(modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainerLow, modifier = modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            ShapeBadge(MaterialShapes.Clover4Leaf, 40.dp, scheme.secondaryContainer) {
-                Icon(Icons.Rounded.Lock, null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(14.dp))
+    Surface(shape = MaterialTheme.shapes.medium, color = scheme.surfaceContainerLow, modifier = modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Lock, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("すべて端末内で処理", style = MaterialTheme.typography.titleSmallEmphasized)
+                Text("すべて端末内で処理", style = MaterialTheme.typography.titleSmall)
                 Text(
                     "パスワードなどの機密情報も扱えます。画面の内容や入力した情報が端末の外に送られることはありません。",
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
@@ -334,8 +330,8 @@ fun PrivacyNote(modifier: Modifier = Modifier) {
 fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        modifier = modifier.padding(start = 8.dp, top = 24.dp, bottom = 10.dp),
-        style = MaterialTheme.typography.titleSmallEmphasized,
+        modifier = modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
     )
 }

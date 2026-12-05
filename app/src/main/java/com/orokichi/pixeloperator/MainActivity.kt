@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
                     ) { s ->
                         when (s) {
                             0 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                ContainedLoadingIndicator(Modifier.size(96.dp))
+                                ContainedLoadingIndicator(Modifier.size(48.dp))
                             }
                             1 -> OnboardingFlow(onFinished = {
                                 scope.launch { app.settings.update { it.copy(onboarded = true) } }

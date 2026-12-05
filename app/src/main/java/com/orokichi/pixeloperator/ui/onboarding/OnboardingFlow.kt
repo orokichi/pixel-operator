@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -52,7 +53,6 @@ import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -130,9 +130,9 @@ fun OnboardingFlow(onFinished: () -> Unit) {
     BackHandler(enabled = pageIndex > 0 && page != Page.DONE) { go(-1) }
     val scheme = MaterialTheme.colorScheme
     val big = page == Page.WELCOME || page == Page.DONE
-    val heroSize by animateDpAsState(if (big) 240.dp else 104.dp, MaterialTheme.motionScheme.slowSpatialSpec(), label = "hero")
-    val heroBias by animateFloatAsState(if (big) 0f else -1f, MaterialTheme.motionScheme.slowSpatialSpec(), label = "bias")
-    val spin by animateFloatAsState(pageIndex * 45f, MaterialTheme.motionScheme.slowSpatialSpec(), label = "spin")
+    // Small page badge (no giant decoration): a little larger on the welcome/done pages only.
+    val heroSize by animateDpAsState(if (big) 88.dp else 48.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "hero")
+    val heroBias by animateFloatAsState(if (big) 0f else -1f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "bias")
 
     Surface(Modifier.fillMaxSize(), color = scheme.surface) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -155,7 +155,7 @@ fun OnboardingFlow(onFinished: () -> Unit) {
                     )
                     Text(
                         "${pageIndex}/${Page.entries.lastIndex}",
-                        style = MaterialTheme.typography.labelLargeEmphasized, color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(end = 12.dp),
                     )
                 }
@@ -163,7 +163,7 @@ fun OnboardingFlow(onFinished: () -> Unit) {
 
             // Persistent hero: one shape that morphs page to page (shape morph + spring size + rotation).
             Box(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = if (big) 24.dp else 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = if (big) 16.dp else 4.dp),
                 contentAlignment = androidx.compose.ui.BiasAlignment(heroBias, 0f),
             ) {
                 MorphingShape(
@@ -175,7 +175,6 @@ fun OnboardingFlow(onFinished: () -> Unit) {
                         Page.PERMISSIONS, Page.TEST -> scheme.secondaryContainer
                         else -> scheme.primaryContainer
                     },
-                    rotation = spin,
                 ) {
                     AnimatedContent(
                         targetState = page,
@@ -188,13 +187,13 @@ fun OnboardingFlow(onFinished: () -> Unit) {
                         if (p == Page.WELCOME) {
                             Icon(
                                 painterResource(R.drawable.ic_launcher_foreground), null,
-                                tint = Color.Unspecified, modifier = Modifier.size(heroSize * 0.7f),
+                                tint = Color.Unspecified, modifier = Modifier.size(heroSize * 0.8f),
                             )
                         } else {
                             Icon(
                                 p.icon ?: Icons.Rounded.Check, null,
                                 tint = if (p == Page.DONE) scheme.onTertiaryContainer else if (p == Page.PERMISSIONS || p == Page.TEST) scheme.onSecondaryContainer else scheme.onPrimaryContainer,
-                                modifier = Modifier.size(heroSize * 0.4f),
+                                modifier = Modifier.size(heroSize * 0.5f),
                             )
                         }
                     }
@@ -241,17 +240,17 @@ private fun PageScaffold(
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
             Spacer(Modifier.height(8.dp))
-            Text(title, style = MaterialTheme.typography.displaySmallEmphasized)
+            Text(title, style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(8.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(24.dp))
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(16.dp))
             content()
             Spacer(Modifier.height(24.dp))
         }
         Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
             PrimaryButton(primaryLabel, primaryEnabled, onPrimary)
             if (secondaryLabel != null) {
-                TextButton(onClick = onSecondary, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text(secondaryLabel) }
+                TextButton(onClick = onSecondary, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text(secondaryLabel, textAlign = TextAlign.Center) }
             }
         }
     }
@@ -260,15 +259,13 @@ private fun PageScaffold(
 @Composable
 private fun PrimaryButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     val haptics = rememberHaptics()
-    val h = ButtonDefaults.MediumContainerHeight
     Button(
         onClick = { haptics.confirm(); onClick() }, enabled = enabled, shapes = ButtonDefaults.shapes(),
-        modifier = Modifier.fillMaxWidth().height(h),
-        contentPadding = ButtonDefaults.contentPaddingFor(h, hasEndIcon = true),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
     ) {
-        Text(label, style = ButtonDefaults.textStyleFor(h))
-        Spacer(Modifier.width(8.dp))
-        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
+        Text(label, textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false))
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, modifier = Modifier.size(ButtonDefaults.IconSize))
     }
 }
 
@@ -280,11 +277,11 @@ private fun WelcomePage(next: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.weight(1f))
-        Text("Pixel Operator", style = MaterialTheme.typography.displayMediumEmphasized, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(12.dp))
+        Text("Pixel Operator", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
         Text(
-            "オンデバイスの Gemma 4 が、\nあなたの代わりに Pixel を操作します。",
-            style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+            "指示すると、端末内の Gemma 4 が\nあなたの代わりにスマホを操作します。",
+            style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
             color = scheme.onSurfaceVariant,
         )
         Spacer(Modifier.weight(1.4f))
@@ -311,24 +308,24 @@ private fun DevicePage(next: () -> Unit) {
         primaryEnabled = !checking && ok,
         onPrimary = next,
     ) {
-        Surface(shape = MaterialTheme.shapes.extraLargeIncreased, color = scheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+        Surface(shape = MaterialTheme.shapes.medium, color = scheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                     AnimatedContent(targetState = checking, label = "chk") { c ->
                         if (c) {
-                            ContainedLoadingIndicator(Modifier.size(64.dp))
+                            LoadingIndicator(Modifier.size(40.dp))
                         } else {
-                            MorphingShape(MaterialShapes.VerySunny, 60.dp, scheme.primary) {
-                                Icon(Icons.Rounded.Check, null, tint = scheme.onPrimary)
+                            MorphingShape(MaterialShapes.Sunny, 40.dp, scheme.primary) {
+                                Icon(Icons.Rounded.Check, null, tint = scheme.onPrimary, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
                 }
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(12.dp))
                 Column {
                     Text(
                         if (checking) "確認しています…" else "${Device.modelName} を検出しました",
-                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        style = MaterialTheme.typography.titleMedium,
                     )
                     Text("メーカー: ${Device.manufacturer}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 }
@@ -345,11 +342,11 @@ private fun UnsupportedDevice() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        ShapeBadge(MaterialShapes.Slanted, 120.dp, scheme.errorContainer) {
-            Icon(Icons.Rounded.Smartphone, null, tint = scheme.onErrorContainer, modifier = Modifier.size(48.dp))
+        ShapeBadge(MaterialShapes.Slanted, 64.dp, scheme.errorContainer) {
+            Icon(Icons.Rounded.Smartphone, null, tint = scheme.onErrorContainer, modifier = Modifier.size(32.dp))
         }
-        Spacer(Modifier.height(28.dp))
-        Text("この端末には対応していません", style = MaterialTheme.typography.headlineMediumEmphasized, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(16.dp))
+        Text("この端末には対応していません", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp))
         Text(
             "Pixel Operator は Google Pixel 専用です。\n検出した端末: ${Device.manufacturer} ${Device.modelName}",
@@ -388,12 +385,12 @@ private fun IntroPage(next: () -> Unit) {
                 SegmentedListItem(
                     shapes = ListItemDefaults.segmentedShapes(i, features.size),
                     leadingContent = {
-                        ShapeBadge(f.shape, 48.dp, scheme.tertiaryContainer) {
-                            Icon(f.icon, null, tint = scheme.onTertiaryContainer, modifier = Modifier.size(22.dp))
+                        ShapeBadge(f.shape, 40.dp, scheme.tertiaryContainer) {
+                            Icon(f.icon, null, tint = scheme.onTertiaryContainer, modifier = Modifier.size(20.dp))
                         }
                     },
                     supportingContent = { Text(f.body) },
-                ) { Text(f.title, style = MaterialTheme.typography.titleMediumEmphasized) }
+                ) { Text(f.title, style = MaterialTheme.typography.titleMedium) }
             }
         }
     }
@@ -445,11 +442,11 @@ private fun DownloadPage(next: () -> Unit) {
     PageScaffold(
         title = "ダウンロード",
         subtitle = "${spec.title} を端末に保存します。一度だけ必要です。",
-        primaryLabel = if (downloaded) "次へ" else if (running) "バックグラウンドで続けて次へ" else "あとで",
+        primaryLabel = if (downloaded) "次へ" else if (running) "続けたまま次へ" else "あとで",
         onPrimary = next,
     ) {
-        Surface(shape = MaterialTheme.shapes.extraLargeIncreased, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-            Box(Modifier.padding(20.dp)) {
+        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+            Box(Modifier.padding(16.dp)) {
                 DownloadPanel(
                     spec = spec,
                     state = state,
@@ -483,7 +480,7 @@ private fun PermissionsPage(next: () -> Unit) {
     PageScaffold(
         title = "権限の設定",
         subtitle = "通知とユーザー補助の許可が必要です。ライブアップデートの許可もおすすめです。設定画面から戻ると自動で反映されます。",
-        primaryLabel = if (all) "次へ" else "すべて許可すると次へ進めます",
+        primaryLabel = if (all) "次へ" else "許可すると次へ進めます",
         primaryEnabled = all,
         onPrimary = next,
         secondaryLabel = if (!all) "あとで設定する" else null,
@@ -570,7 +567,6 @@ private fun TestPage(next: () -> Unit) {
             )
             Spacer(Modifier.height(12.dp))
         }
-        val h = ButtonDefaults.MediumContainerHeight
         Button(
             onClick = {
                 haptics.confirm()
@@ -582,34 +578,34 @@ private fun TestPage(next: () -> Unit) {
                 }
             },
             enabled = ready && !running, shapes = ButtonDefaults.shapes(),
-            modifier = Modifier.fillMaxWidth().height(h),
-            contentPadding = ButtonDefaults.contentPaddingFor(h, hasStartIcon = true),
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
         ) {
-            Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(ButtonDefaults.iconSizeFor(h)))
-            Spacer(Modifier.width(8.dp))
-            Text(if (result == null) "テストを開始" else "もう一度テスト", style = ButtonDefaults.textStyleFor(h))
+            Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(if (result == null) "テストを開始" else "もう一度テスト")
         }
         Spacer(Modifier.height(16.dp))
         if (running || stream.isNotBlank() || result != null) {
-            Surface(shape = MaterialTheme.shapes.extraLargeIncreased, color = scheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp)) {
+            Surface(shape = MaterialTheme.shapes.medium, color = scheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                             when {
-                                running -> LoadingIndicator(Modifier.size(48.dp))
-                                result?.modelOk == true -> MorphingShape(MaterialShapes.Sunny, 44.dp, scheme.primary) {
-                                    Icon(Icons.Rounded.Check, null, tint = scheme.onPrimary)
+                                running -> LoadingIndicator(Modifier.size(36.dp))
+                                result?.modelOk == true -> MorphingShape(MaterialShapes.Sunny, 32.dp, scheme.primary) {
+                                    Icon(Icons.Rounded.Check, null, tint = scheme.onPrimary, modifier = Modifier.size(18.dp))
                                 }
-                                else -> MorphingShape(MaterialShapes.Slanted, 44.dp, scheme.errorContainer) {
-                                    Icon(Icons.Rounded.Shield, null, tint = scheme.onErrorContainer)
+                                else -> MorphingShape(MaterialShapes.Slanted, 32.dp, scheme.errorContainer) {
+                                    Icon(Icons.Rounded.Shield, null, tint = scheme.onErrorContainer, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
                         Spacer(Modifier.width(12.dp))
-                        Text("Gemma の応答", style = MaterialTheme.typography.titleMediumEmphasized, color = scheme.primary)
+                        Text("Gemma の応答", style = MaterialTheme.typography.titleSmall, color = scheme.primary)
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text(stream.ifBlank { "…" }, style = MaterialTheme.typography.bodyLarge)
+                    Text(stream.ifBlank { "…" }, style = MaterialTheme.typography.bodyMedium)
                     result?.let { r ->
                         Spacer(Modifier.height(12.dp))
                         if (r.modelOk) {
@@ -640,11 +636,11 @@ private fun DonePage(onFinished: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.weight(1f))
-        Text("準備ができました", style = MaterialTheme.typography.displaySmallEmphasized, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(12.dp))
+        Text("準備ができました", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
         Text(
             "やりたいことを入力して実行するだけ。\n進行状況は通知のライブアップデートに表示され、いつでも停止できます。",
-            style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, color = scheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = scheme.onSurfaceVariant,
         )
         Spacer(Modifier.weight(1.4f))
         PrimaryButton("はじめる", true, onFinished)

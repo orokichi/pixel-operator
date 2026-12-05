@@ -31,7 +31,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
@@ -70,7 +70,6 @@ import com.orokichi.pixeloperator.data.RunStatus
 import com.orokichi.pixeloperator.data.StepKind
 import com.orokichi.pixeloperator.data.StepRecord
 import com.orokichi.pixeloperator.ui.components.ActionBadge
-import com.orokichi.pixeloperator.ui.components.BreathingShape
 import com.orokichi.pixeloperator.ui.components.CollapsibleDetail
 import com.orokichi.pixeloperator.ui.components.ConnectedChoice
 import com.orokichi.pixeloperator.ui.components.MorphingShape
@@ -123,8 +122,8 @@ fun RunListItem(run: RunRecord, index: Int, count: Int, onClick: () -> Unit) {
         shapes = ListItemDefaults.segmentedShapes(index, count),
         modifier = Modifier.fillMaxWidth().sharedContainer("run-${run.id}"),
         leadingContent = {
-            MorphingShape(statusShape(run.status), 44.dp, bg) {
-                Icon(statusIcon(run.status), null, tint = fg, modifier = Modifier.size(22.dp))
+            MorphingShape(statusShape(run.status), 40.dp, bg) {
+                Icon(statusIcon(run.status), null, tint = fg, modifier = Modifier.size(20.dp))
             }
         },
         supportingContent = {
@@ -136,7 +135,7 @@ fun RunListItem(run: RunRecord, index: Int, count: Int, onClick: () -> Unit) {
         trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) },
     ) {
         Text(
-            run.title.ifBlank { run.goal }, style = MaterialTheme.typography.titleMediumEmphasized,
+            run.title.ifBlank { run.goal }, style = MaterialTheme.typography.titleMedium,
             fontFamily = JapaneseFamily, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
     }
@@ -168,7 +167,7 @@ fun HistoryScreen(onOpenRun: (String) -> Unit) {
     val app = LocalContext.current.applicationContext as PixelOperatorApp
     val runs by app.history.runs.collectAsState()
     var filter by rememberSaveable { mutableIntStateOf(0) }
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val shown = runs.filter { matches(filter, it.status) }
     val groups = shown.groupBy { dayLabel(it.startedAt) }.toList()
 
@@ -176,9 +175,8 @@ fun HistoryScreen(onOpenRun: (String) -> Unit) {
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text("履歴") },
-                subtitle = { Text(if (runs.isEmpty()) "まだありません" else "${runs.size} 件の実行") },
+            TopAppBar(
+                title = { Text(if (runs.isEmpty()) "履歴" else "履歴（${runs.size} 件）") },
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -187,7 +185,7 @@ fun HistoryScreen(onOpenRun: (String) -> Unit) {
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp, end = 16.dp,
-                top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 140.dp,
+                top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
@@ -198,18 +196,13 @@ fun HistoryScreen(onOpenRun: (String) -> Unit) {
             }
             if (shown.isEmpty()) {
                 item(key = "empty") {
-                    Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            BreathingShape(
-                                150.dp, MaterialTheme.colorScheme.secondaryContainer,
-                                from = MaterialShapes.Ghostish, to = MaterialShapes.Puffy, periodMs = 3600,
-                            ) {
-                                Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(48.dp))
-                            }
-                            Spacer(Modifier.height(20.dp))
+                            Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
+                            Spacer(Modifier.height(12.dp))
                             Text(
                                 if (runs.isEmpty()) "まだ実行履歴はありません" else "該当する実行はありません",
-                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -232,24 +225,15 @@ fun RunDetailScreen(runId: String, onBack: () -> Unit) {
     val run = runs.firstOrNull { it.id == runId }
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var confirmDelete by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize().sharedContainer("run-$runId").nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = scheme.surface,
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = {
-                    Text(
-                        run?.let { it.title.ifBlank { it.goal } } ?: "見つかりません",
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                subtitle = run?.let { r ->
-                    "${r.status.label} · ${timeFmt.format(Date(r.startedAt))} · ${r.model}" +
-                        if (r.backend.isNotBlank()) " · ${r.backend}" else ""
-                }?.let { line -> @Composable { Text(line) } },
+            TopAppBar(
+                title = { Text("実行の詳細") },
                 navigationIcon = {
                     IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "戻る")
@@ -257,7 +241,7 @@ fun RunDetailScreen(runId: String, onBack: () -> Unit) {
                 },
                 actions = {
                     if (run != null && run.status == RunStatus.RUNNING) {
-                        LoadingIndicator(Modifier.size(40.dp))
+                        LoadingIndicator(Modifier.size(32.dp))
                     }
                     if (run != null && run.status != RunStatus.RUNNING) {
                         IconButton(onClick = { haptics.click(); confirmDelete = true }, shapes = IconButtonDefaults.shapes()) {
@@ -281,34 +265,45 @@ fun RunDetailScreen(runId: String, onBack: () -> Unit) {
             ),
         ) {
             item(key = "head") {
+                Text(
+                    run.title.ifBlank { run.goal }, style = MaterialTheme.typography.titleLarge,
+                    fontFamily = JapaneseFamily, modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                Text(
+                    "${run.status.label} · ${timeFmt.format(Date(run.startedAt))} · ${run.model}" +
+                        if (run.backend.isNotBlank()) " · ${run.backend}" else "",
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+                Spacer(Modifier.height(12.dp))
                 if (run.title.isNotBlank() && run.title != run.goal) {
                     Text(
                         run.goal, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant,
-                        fontFamily = JapaneseFamily, modifier = Modifier.padding(horizontal = 8.dp),
+                        fontFamily = JapaneseFamily, modifier = Modifier.padding(horizontal = 4.dp),
                     )
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                 }
                 if (run.summary.isNotBlank()) {
                     val success = run.status == RunStatus.SUCCESS
                     val (bg, fg) = statusColor(run.status)
                     Surface(
-                        shape = MaterialTheme.shapes.extraLargeIncreased,
+                        shape = MaterialTheme.shapes.medium,
                         color = if (success) scheme.tertiaryContainer else scheme.surfaceContainerHigh,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.Top) {
-                            MorphingShape(statusShape(run.status), 52.dp, bg) {
-                                Icon(statusIcon(run.status), null, tint = fg)
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+                            MorphingShape(statusShape(run.status), 36.dp, bg) {
+                                Icon(statusIcon(run.status), null, tint = fg, modifier = Modifier.size(20.dp))
                             }
-                            Spacer(Modifier.width(16.dp))
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     if (success) "結果" else "終了理由",
-                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                    style = MaterialTheme.typography.labelLarge,
                                     color = if (success) scheme.onTertiaryContainer else scheme.primary,
                                 )
                                 Text(
-                                    Humanizer.plain(run.summary), style = MaterialTheme.typography.bodyLargeEmphasized,
+                                    Humanizer.plain(run.summary), style = MaterialTheme.typography.bodyLarge,
                                     fontFamily = JapaneseFamily,
                                 )
                             }
@@ -317,8 +312,8 @@ fun RunDetailScreen(runId: String, onBack: () -> Unit) {
                 }
                 if (run.plan.isNotEmpty()) {
                     SectionHeader("プラン")
-                    Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Surface(shape = MaterialTheme.shapes.medium, color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             run.plan.forEachIndexed { i, p ->
                                 PlanStepRow(i, p, if (run.status == RunStatus.SUCCESS) StepState.DONE else StepState.PENDING)
                             }
@@ -396,20 +391,20 @@ private fun StepCard(index: Int, steps: List<StepRecord>, last: Boolean) {
     Row(
         Modifier.fillMaxWidth().drawBehind {
             if (!last) {
-                val x = 24.dp.toPx()
-                drawLine(lineColor, Offset(x, 52.dp.toPx()), Offset(x, size.height + 4.dp.toPx()), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                val x = 18.dp.toPx()
+                drawLine(lineColor, Offset(x, 40.dp.toPx()), Offset(x, size.height + 4.dp.toPx()), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
             }
-        }.padding(bottom = 10.dp),
+        }.padding(bottom = 8.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        ActionBadge(lead, 48.dp, tools.firstOrNull()?.title.orEmpty())
+        ActionBadge(lead, 36.dp, tools.firstOrNull()?.title.orEmpty())
         Spacer(Modifier.width(12.dp))
-        Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainerLow, modifier = Modifier.weight(1f)) {
-            Column(Modifier.padding(16.dp)) {
+        Surface(shape = MaterialTheme.shapes.medium, color = scheme.surfaceContainerLow, modifier = Modifier.weight(1f)) {
+            Column(Modifier.padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (index > 0) "ステップ $index" else "準備",
-                        style = MaterialTheme.typography.labelMediumEmphasized, color = scheme.primary,
+                        style = MaterialTheme.typography.labelMedium, color = scheme.primary,
                         modifier = Modifier.weight(1f),
                     )
                     if (time != null) Text(clockFmt.format(Date(time)), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
@@ -417,10 +412,10 @@ private fun StepCard(index: Int, steps: List<StepRecord>, last: Boolean) {
                 if (tools.isEmpty()) {
                     Text(
                         events.firstOrNull()?.title ?: if (reasoning.isNotEmpty()) "考え中" else "",
-                        style = MaterialTheme.typography.titleMediumEmphasized, fontFamily = JapaneseFamily,
+                        style = MaterialTheme.typography.titleSmall, fontFamily = JapaneseFamily,
                     )
                 } else {
-                    tools.forEach { t -> Text(t.title, style = MaterialTheme.typography.titleMediumEmphasized, fontFamily = JapaneseFamily) }
+                    tools.forEach { t -> Text(t.title, style = MaterialTheme.typography.titleSmall, fontFamily = JapaneseFamily) }
                 }
                 val rest = if (tools.isEmpty()) events.drop(1) else events
                 val firstDetail = if (tools.isEmpty()) events.firstOrNull()?.detail.orEmpty() else ""
@@ -432,9 +427,9 @@ private fun StepCard(index: Int, steps: List<StepRecord>, last: Boolean) {
                 rest.forEach { e ->
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.Top) {
-                        ActionBadge(e.kind, 28.dp)
+                        ActionBadge(e.kind, 24.dp)
                         Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f).padding(top = 4.dp)) {
+                        Column(Modifier.weight(1f).padding(top = 2.dp)) {
                             Text(
                                 e.title, style = MaterialTheme.typography.bodyMedium, fontFamily = JapaneseFamily,
                                 color = if (e.kind == ActionKind.ERROR) scheme.error else scheme.onSurface,
