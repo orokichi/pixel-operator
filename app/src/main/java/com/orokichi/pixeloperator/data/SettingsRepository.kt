@@ -1,0 +1,65 @@
+package com.orokichi.pixeloperator.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.orokichi.pixeloperator.model.ModelSpec
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore by preferencesDataStore(name = "settings")
+
+enum class BackendPref(val label: String) { GPU("GPU"), CPU("CPU") }
+
+data class AppSettings(
+    val onboarded: Boolean = false,
+    val modelId: String = ModelSpec.E2B.id,
+    val backend: BackendPref = BackendPref.GPU,
+    val stepLimit: Int = 25,
+    val confirmRisky: Boolean = true,
+) {
+    val model: ModelSpec get() = ModelSpec.byId(modelId)
+}
+
+class SettingsRepository(private val context: Context) {
+    private object Keys {
+        val onboarded = booleanPreferencesKey("onboarded")
+        val modelId = stringPreferencesKey("model_id")
+        val backend = stringPreferencesKey("backend")
+        val stepLimit = intPreferencesKey("step_limit")
+        val confirmRisky = booleanPreferencesKey("confirm_risky")
+    }
+
+    val flow: Flow<AppSettings> = context.dataStore.data.map { read(it) }
+
+    suspend fun current(): AppSettings = flow.first()
+
+    suspend fun update(transform: (AppSettings) -> AppSettings) {
+        context.dataStore.edit { prefs ->
+            val next = transform(read(prefs))
+            write(prefs, next)
+        }
+    }
+
+    private fun read(p: Preferences) = AppSettings(
+        onboarded = p[Keys.onboarded] ?: false,
+        modelId = p[Keys.modelId] ?: ModelSpec.E2B.id,
+        backend = runCatching { BackendPref.valueOf(p[Keys.backend] ?: "GPU") }.getOrDefault(BackendPref.GPU),
+        stepLimit = p[Keys.stepLimit] ?: 25,
+        confirmRisky = p[Keys.confirmRisky] ?: true,
+    )
+
+    private fun write(p: MutablePreferences, s: AppSettings) {
+        p[Keys.onboarded] = s.onboarded
+        p[Keys.modelId] = s.modelId
+        p[Keys.backend] = s.backend.name
+        p[Keys.stepLimit] = s.stepLimit
+        p[Keys.confirmRisky] = s.confirmRisky
+    }
+}
