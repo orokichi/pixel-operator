@@ -47,8 +47,11 @@ object AgentTools {
         DeclaredTool("tap", "Tap a UI element.", listOf(ID)),
         DeclaredTool("long_press", "Long-press a UI element.", listOf(ID)),
         DeclaredTool(
-            "type_text", "Replace the text of an input field. Does not submit.",
-            listOf(ID, DeclaredTool.Param("text", "string", "Text to enter")),
+            "type_text", "Type text into an input field (shown as Input with {input}). Replaces the text already in it. Does not submit. Works for every field, also after earlier typing.",
+            listOf(
+                DeclaredTool.Param("id", "integer", "Number of the input field on the latest screen. The field with the cursor is marked {focused}"),
+                DeclaredTool.Param("text", "string", "Text to enter"),
+            ),
         ),
         DeclaredTool("press_enter", "Press the keyboard enter/search key on an input field.", listOf(ID)),
         DeclaredTool(
@@ -91,7 +94,8 @@ How it works:
 - Every turn, first write ONE short Japanese sentence starting with "考え:" that says what you see and what you will do next. Then call exactly ONE tool.
 - Use element numbers from the most recent screen only. After every action you receive the new screen.
 - To start an app, use open_app instead of searching the home screen.
-- To fill a field: type_text, then tap the send/search button or press_enter.
+- To fill a field: type_text(id, text) with the number of the Input element on the latest screen, then tap the send/search button or press_enter. You can type as many times as needed; each field needs its own type_text.
+- Element numbers change after every action. Never reuse a number from an older screen. Text fields are shown as Input with {input}; the one with the cursor is {focused}.
 - If something did not change, try a different element, scroll, or go back.
 - Everything runs on this device and nothing leaves it. You may read and type passwords and other confidential information when the goal needs it. Only use information the user gave you or that is on screen; never invent it.
 

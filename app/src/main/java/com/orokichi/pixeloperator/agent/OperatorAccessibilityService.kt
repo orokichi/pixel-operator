@@ -6,7 +6,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.Path
 import android.provider.Settings
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -38,6 +41,55 @@ class OperatorAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
+    /**
+     * Root of the window the agent should operate on. rootInActiveWindow can point at the keyboard,
+     * a system overlay or this app's own window (e.g. right after the keyboard opens, or while a
+     * notification is shown), so the interactive window list is checked first: the focused app
+     * window, then the active one, then the largest app window that is not Pixel Operator.
+     */
+    fun appRoot(): AccessibilityNodeInfo? {
+        val wins = runCatching { windows }.getOrNull().orEmpty()
+        val usable = wins.filter {
+            it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY &&
+                it.type != AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER
+        }
+        fun rootOf(w: AccessibilityWindowInfo?): AccessibilityNodeInfo? = w?.let { runCatching { it.root }.getOrNull() }
+        fun isOwn(r: AccessibilityNodeInfo?) = r?.packageName?.toString() == packageName
+        val active = rootInActiveWindow
+        val activeWin = active?.windowId?.let { id -> wins.firstOrNull { it.id == id } }
+        val activeOk = active != null && !isOwn(active) && activeWin?.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD
+        // The notification shade / quick settings is a system window; when it is open and active, use it.
+        val picked = when {
+            activeOk && activeWin != null && activeWin.type == AccessibilityWindowInfo.TYPE_SYSTEM && (activeWin.isFocused || activeWin.isActive) -> active
+            else -> rootOf(usable.firstOrNull { it.isFocused && it.type == AccessibilityWindowInfo.TYPE_APPLICATION && !isOwn(rootOf(it)) })
+                ?: rootOf(usable.firstOrNull { it.isActive && it.type == AccessibilityWindowInfo.TYPE_APPLICATION && !isOwn(rootOf(it)) })
+                ?: active?.takeIf { activeOk }
+                ?: usable.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                    .mapNotNull { w -> rootOf(w)?.takeIf { !isOwn(it) }?.let { r -> r to area(w) } }
+                    .maxByOrNull { it.second }?.first
+                ?: active
+        }
+        if (picked !== active) Log.d(TAG, "appRoot: using ${picked?.packageName} instead of active ${active?.packageName}")
+        return picked
+    }
+
+    /** The node that has input focus (the text cursor), searched across all windows. Never the keyboard itself. */
+    fun focusedInput(): AccessibilityNodeInfo? {
+        val f = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+            ?: runCatching { appRoot()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+        if (f == null || f.packageName?.toString() == packageName) return null
+        val win = runCatching { f.window }.getOrNull()
+        if (win?.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) return null
+        return f
+    }
+
+    private fun area(w: AccessibilityWindowInfo): Long {
+        val r = android.graphics.Rect()
+        w.getBoundsInScreen(r)
+        return r.width().toLong() * r.height()
+    }
+
     suspend fun tapAt(x: Float, y: Float, durationMs: Long = 60): Boolean {
         val path = Path().apply { moveTo(x, y) }
         return gesture(GestureDescription.StrokeDescription(path, 0, durationMs))
@@ -63,6 +115,8 @@ class OperatorAccessibilityService : AccessibilityService() {
         }
 
     companion object {
+        const val TAG = "PixelOpInput"
+
         @Volatile
         var instance: OperatorAccessibilityService? = null
             private set

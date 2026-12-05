@@ -2,6 +2,7 @@ package com.orokichi.pixeloperator.agent
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.util.Log
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
@@ -128,6 +129,8 @@ object AgentController {
     private const val NOTICE_MS = 3_500L
     /** One model reply may take long on CPU; past this it is treated as a timeout. */
     private const val GEN_TIMEOUT_MS = 180_000L
+
+    private const val TAG = "PixelOpAgent"
 
     private class InferenceTimeout : RuntimeException("timeout")
 
@@ -411,7 +414,12 @@ object AgentController {
                 }
             }
 
+            // Native tool calls get a native tool response. A call recovered from plain text gets its
+            // result as a user message instead: a tool response without a matching tool call breaks
+            // Gemma's chat template, after which later calls (typically type_text with free text) stop parsing.
+            val nativeCalls = reply.toolCalls.isNotEmpty()
             val calls = reply.toolCalls.ifEmpty { FallbackParser.parse(reply.text) }
+            Log.d(TAG, "step $step native=$nativeCalls calls=${calls.joinToString { c -> c.name + c.arguments.keys }} textLen=${reply.text.length}")
             if (calls.isEmpty()) {
                 noToolStreak++
                 if (noToolStreak >= 2 && verifyAvailable) {
@@ -429,19 +437,30 @@ object AgentController {
                     )
                 }
                 notice(AgentError(ErrorKind.UNREADABLE, Recovery.RETRYING))
+                Log.w(TAG, "no tool call parsed from reply: ${reply.text.take(200)}")
+                val screen = withContext(Dispatchers.Main) { executor.refresh() }
                 outgoing = Message.user(
-                    "Write \"考え: ...\" and call exactly one tool now. If the goal is complete, call finish(summary).\n\nScreen:\n${executor.snapshot.text}"
+                    "Your last reply had no tool call I could read. Write \"考え: ...\" and call exactly one tool now " +
+                        "(to enter text: type_text with the field number and the text). If the goal is complete, call finish(summary).\n\nCurrent screen:\n${screen.text}"
                 )
                 continue
             }
             noToolStreak = 0
 
             val responses = mutableListOf<Content.ToolResponse>()
+            val textReplies = StringBuilder()
+            fun respond(name: String, payload: Map<String, Any>) {
+                responses.add(Content.ToolResponse(name, payload))
+                textReplies.append("Result of ").append(name).append(": ").append(payload["result"]).append('\n')
+                payload["screen"]?.let { textReplies.append("\nCurrent screen:\n").append(it).append('\n') }
+                payload["next"]?.let { textReplies.append('\n').append(it).append('\n') }
+            }
             var finishedSummary: String? = null
             var acted = false
+            var checkAfter = false
             calls.forEachIndexed { index, call ->
                 if (index > 0 || finishedSummary != null) {
-                    responses.add(Content.ToolResponse(call.name, mapOf("result" to "skipped: only one action per turn")))
+                    respond(call.name, mapOf("result" to "skipped: only one action per turn"))
                     return@forEachIndexed
                 }
                 val display = Humanizer.describe(call.name, call.arguments, executor.snapshot)
@@ -450,7 +469,7 @@ object AgentController {
                     val result = revisePlan(step, call)
                     st { it.copy(phase = AgentPhase.READING, action = Humanizer.reading) }
                     val screen = withContext(Dispatchers.Main) { executor.refresh() }
-                    responses.add(Content.ToolResponse(call.name, mapOf("result" to result, "screen" to screen.text)))
+                    respond(call.name, mapOf("result" to result, "screen" to screen.text))
                     return@forEachIndexed
                 }
 
@@ -468,12 +487,15 @@ object AgentController {
                 }
                 if (outcome.finished) {
                     finishedSummary = Humanizer.plain(outcome.summary.orEmpty(), 400).ifBlank { "完了しました。" }
-                    responses.add(Content.ToolResponse(call.name, mapOf("result" to "finished")))
+                    respond(call.name, mapOf("result" to "finished"))
                     return@forEachIndexed
                 }
                 val toolError = ErrorClassifier.fromToolResult(outcome.result)
                 toolError?.let { notice(it) }
+                if (call.name == "type_text" || call.name == "press_enter") Log.d(TAG, "${call.name} -> ${outcome.result.take(120)}")
                 acted = call.name in STATE_CHANGING && toolError == null
+                // Typing never completes a task by itself (it does not submit), so skip the goal check after it.
+                checkAfter = acted && call.name != "type_text"
 
                 st { it.copy(phase = AgentPhase.READING, action = Humanizer.reading) }
                 val screen = withContext(Dispatchers.Main) { executor.refresh() }
@@ -483,7 +505,7 @@ object AgentController {
                 val payload = mutableMapOf<String, Any>("result" to outcome.result)
                 if (outcome.attachScreen || call.name == "read_screen") payload["screen"] = screen.text
                 payload["next"] = "Compare this screen with the goal. If the goal is achieved, call finish(summary) now. Otherwise write \"考え: ...\" and call the next tool."
-                responses.add(Content.ToolResponse(call.name, payload))
+                respond(call.name, payload)
             }
 
             finishedSummary?.let {
@@ -493,7 +515,7 @@ object AgentController {
             }
 
             // Check step: after a successful action, ask briefly whether the goal is already met.
-            if (acted && verifyEachStep && verifyAvailable) {
+            if (acted && checkAfter && verifyEachStep && verifyAvailable) {
                 st { it.copy(phase = AgentPhase.CHECKING, action = Humanizer.checking) }
                 val summary = checkGoal(engine, goal, friendlyLog, executor.snapshot.text)
                 if (summary != null) {
@@ -503,7 +525,7 @@ object AgentController {
                 }
             }
 
-            outgoing = Message.tool(Contents.of(responses))
+            outgoing = if (nativeCalls) Message.tool(Contents.of(responses)) else Message.user(textReplies.toString().trim())
 
             // Keep the context window bounded: start a fresh conversation with a recap when it grows.
             val tokens = runCatching { conv.getTokenCount() }.getOrDefault(0)
@@ -712,8 +734,12 @@ object FallbackParser {
     private val callRegex = Regex("\\b([a-z_]+)\\s*\\(([^()]*)\\)")
     private val jsonName = Regex("\"name\"\\s*:\\s*\"([a-z_]+)\"")
 
+    private val gemmaCall = Regex("call\\s*:\\s*([a-z_]+)\\s*\\{")
+    private const val Q = '\u0001'
+
     fun parse(text: String): List<ToolCall> {
         if (text.isBlank()) return emptyList()
+        parseGemma(text)?.let { return listOf(it) }
         jsonName.find(text)?.let { m ->
             val name = m.groupValues[1]
             if (name in AgentTools.names) {
@@ -747,7 +773,46 @@ object FallbackParser {
         return emptyList()
     }
 
-    private fun clean(s: String): String = s.trim().trim('"', '\'', '「', '」')
+    /**
+     * Gemma 4's own call syntax when it ends up in the text instead of being parsed by the runtime:
+     * `<|tool_call>call:type_text{id:5,text:<|"|>東京 天気<|"|>}<tool_call|>`.
+     */
+    private fun parseGemma(raw: String): ToolCall? {
+        val text = raw.replace("<|\"|>", Q.toString())
+        val m = gemmaCall.findAll(text).firstOrNull { it.groupValues[1] in AgentTools.names } ?: return null
+        val name = m.groupValues[1]
+        val open = m.range.last
+        // Find the closing brace, ignoring braces inside delimited strings.
+        var depth = 0
+        var inStr = false
+        var close = text.length
+        for (i in open until text.length) {
+            val c = text[i]
+            if (c == Q) inStr = !inStr
+            if (inStr) continue
+            if (c == '{') depth++
+            if (c == '}') { depth--; if (depth == 0) { close = i; break } }
+        }
+        val body = text.substring(open + 1, close.coerceAtMost(text.length))
+        val params = AgentTools.paramNames(name)
+        val args = mutableMapOf<String, Any?>()
+        val parts = mutableListOf<String>()
+        val cur = StringBuilder()
+        inStr = false
+        for (c in body) {
+            if (c == Q) { inStr = !inStr; continue }
+            if (c == ',' && !inStr) { parts.add(cur.toString()); cur.clear() } else cur.append(c)
+        }
+        if (cur.isNotBlank()) parts.add(cur.toString())
+        parts.forEachIndexed { i, p ->
+            val kv = p.split(':', limit = 2)
+            if (kv.size == 2 && Regex("^\\s*\"?[A-Za-z_]+\"?\\s*$").matches(kv[0])) args[kv[0].trim().trim('"')] = clean(kv[1])
+            else if (i < params.size) args[params[i]] = clean(p)
+        }
+        return ToolCall(name, args)
+    }
+
+    private fun clean(s: String): String = s.replace(Q.toString(), "").trim().trim('"', '\'', '「', '」')
 
     private fun splitArgs(raw: String): List<String> {
         val out = mutableListOf<String>()

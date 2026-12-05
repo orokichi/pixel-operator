@@ -43,14 +43,14 @@ object Humanizer {
     val loading = ActionDisplay(ActionKind.INFO, "モデルを準備中")
 
     fun describe(name: String, args: Map<String, Any?>, snapshot: ScreenSnapshot): ActionDisplay {
-        val node = ToolExecutor.intArg(args, "id")?.let { snapshot.nodes[it] }
+        val node = ToolExecutor.idArg(args, snapshot, preferEditable = name == "type_text" || name == "press_enter")?.let { snapshot.nodes[it] }
         val label = node?.let { cleanLabel(it.label) }.orEmpty()
         return when (name) {
             "read_screen" -> reading
             "tap" -> ActionDisplay(ActionKind.TAP, if (label.isNotEmpty()) "「$label」をタップ" else "画面の項目をタップ")
             "long_press" -> ActionDisplay(ActionKind.LONG_PRESS, if (label.isNotEmpty()) "「$label」を長押し" else "画面の項目を長押し")
             "type_text" -> {
-                val text = ToolExecutor.strArg(args, "text")
+                val text = ToolExecutor.textArg(args)
                 val field = if (node?.isPassword == true) "パスワード" else label
                 val value = when {
                     node?.isPassword == true -> ""
@@ -93,9 +93,12 @@ object Humanizer {
         return when {
             r.startsWith("ok") || r.startsWith("waited") || r == "done" || r == "finished" -> null
             "declined" in r -> "ユーザーが拒否しました"
+            "no text field" in r -> "文字を入力する欄が見つかりませんでした"
             "not on the current screen" in r -> "対象が画面に見つかりませんでした"
             "no app named" in r -> "そのアプリが見つかりませんでした"
-            "not a text field" in r || "did not accept text" in r -> "入力できませんでした"
+            "not a text field" in r -> "文字を入力する欄が見つかりませんでした"
+            "did not accept text" in r -> "入力欄が文字を受け付けませんでした"
+            "could not confirm the text" in r -> "入力した文字を確認できませんでした"
             "enter is not available" in r -> "確定キーが使えませんでした"
             "scroll" in r -> "スクロールできませんでした"
             r.startsWith("error") || r.startsWith("refused") -> "操作できませんでした"

@@ -21,6 +21,7 @@ enum class ErrorKind(val message: String) {
     PLAN_PARSE("プランの変更を読み取れませんでした"),
     NODE_NOT_FOUND("操作する項目が画面に見つかりませんでした"),
     ACTION_FAILED("操作できませんでした"),
+    INPUT_FAILED("文字を入力できませんでした"),
     APP_NOT_FOUND("そのアプリが見つかりませんでした"),
     DENIED("操作が拒否されました"),
     A11Y_DISCONNECTED("ユーザー補助サービスが切断されました。設定で有効にしてください"),
@@ -81,12 +82,13 @@ object ErrorClassifier {
         val kind = when {
             r.startsWith("ok") || r.startsWith("waited") || r == "done" || r == "finished" -> return null
             "declined" in r -> ErrorKind.DENIED
+            "no text field" in r || "did not accept text" in r || "could not confirm the text" in r -> ErrorKind.INPUT_FAILED
             "not on the current screen" in r -> ErrorKind.NODE_NOT_FOUND
             "no app named" in r || "cannot be launched" in r -> ErrorKind.APP_NOT_FOUND
             r.startsWith("error") || r.startsWith("refused") -> ErrorKind.ACTION_FAILED
             else -> return null
         }
-        val message = if (kind == ErrorKind.ACTION_FAILED) Humanizer.failure(result) ?: kind.message else kind.message
+        val message = if (kind == ErrorKind.ACTION_FAILED || kind == ErrorKind.INPUT_FAILED) Humanizer.failure(result) ?: kind.message else kind.message
         return AgentError(kind, Recovery.ALTERNATIVE, message)
     }
 }

@@ -10,6 +10,9 @@ data class ScreenNode(
     val label: String,
     val isPassword: Boolean,
     val isEditable: Boolean,
+    /** View id resource name, used to find the same element again after the screen changed. */
+    val viewId: String? = null,
+    val className: String = "",
 )
 
 class ScreenSnapshot(
@@ -33,7 +36,7 @@ object ScreenReader {
     private const val MAX_LABEL = 60
 
     fun capture(service: OperatorAccessibilityService): ScreenSnapshot {
-        val root = service.rootInActiveWindow ?: return ScreenSnapshot.EMPTY
+        val root = service.appRoot() ?: return ScreenSnapshot.EMPTY
         val pkg = root.packageName?.toString() ?: "?"
         val nodes = LinkedHashMap<Int, ScreenNode>()
         val lines = StringBuilder()
@@ -44,9 +47,11 @@ object ScreenReader {
             if (nodes.size >= MAX_NODES || lines.length >= MAX_CHARS) return
             if (!n.isVisibleToUser) return
             val password = n.isPassword
-            val text = n.text?.toString()?.trim().orEmpty()
+            // An empty field may report its hint as text; show it as a hint instead.
+            val text = if (n.isShowingHintText) "" else n.text?.toString()?.trim().orEmpty()
             val desc = n.contentDescription?.toString()?.trim().orEmpty()
             val hint = n.hintText?.toString()?.trim().orEmpty()
+                .ifEmpty { if (n.isShowingHintText) n.text?.toString()?.trim().orEmpty() else "" }
             val interactive = n.isClickable || n.isLongClickable || n.isEditable || n.isScrollable || n.isCheckable
             val hasContent = text.isNotEmpty() || desc.isNotEmpty()
 
@@ -59,12 +64,13 @@ object ScreenReader {
                     hint.isNotEmpty() -> "hint:$hint"
                     else -> ""
                 }.replace('\n', ' ').take(MAX_LABEL)
-                nodes[id] = ScreenNode(id, n, r, label, password, n.isEditable)
+                nodes[id] = ScreenNode(id, n, r, label, password, n.isEditable, n.viewIdResourceName, n.className?.toString().orEmpty())
 
                 val flags = buildList {
                     if (n.isClickable) add("tap")
                     if (n.isLongClickable) add("long")
                     if (n.isEditable) add("input")
+                    if (n.isEditable && n.isFocused) add("focused")
                     if (n.isScrollable) add("scroll")
                     if (n.isCheckable) add(if (n.isChecked) "on" else "off")
                     if (!n.isEnabled) add("disabled")
@@ -75,6 +81,9 @@ object ScreenReader {
                     .append(typeOf(n))
                 if (label.isNotEmpty()) lines.append(" \"").append(label).append('"')
                 if (password) lines.append(" (password)")
+                if (n.isEditable && hint.isNotEmpty() && !label.startsWith("hint:")) {
+                    lines.append(" (hint: ").append(hint.take(30)).append(')')
+                }
                 if (desc.isNotEmpty() && text.isNotEmpty() && desc != text) {
                     lines.append(" (").append(desc.take(40)).append(')')
                 }
