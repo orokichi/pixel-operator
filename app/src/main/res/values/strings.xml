@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pixel Operator</string>
+    <string name="a11y_label">Pixel Operator</string>
+    <string name="a11y_description">Pixel Operator がオンデバイスの Gemma 4 を使って、あなたの指示どおりに画面を読み取り、タップや入力などの操作を行うために使用します。画面の内容は端末の外に送信されません。パスワード欄は読み取りも入力もしません。</string>
+</resources>
