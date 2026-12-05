@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.orokichi.pixeloperator.ui.main
 
 import androidx.compose.animation.AnimatedContent
