@@ -331,8 +331,7 @@ private fun PermissionItem(
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
     SegmentedListItem(
-        onClick = { haptics.click(); onAction() },
-        enabled = !granted,
+        onClick = { if (!granted) { haptics.click(); onAction() } },
         shapes = ListItemDefaults.segmentedShapes(index, count),
         leadingContent = {
             MorphingShape(
