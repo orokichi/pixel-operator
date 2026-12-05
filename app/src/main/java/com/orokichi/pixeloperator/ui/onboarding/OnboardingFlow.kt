@@ -32,7 +32,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Accessibility
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -307,11 +308,14 @@ private fun IntroPage(next: () -> Unit) {
         FeatureCard(Icons.Rounded.Visibility, MaterialShapes.Pentagon, "画面を読んで操作",
             "ユーザー補助の仕組みで画面の要素を読み取り、タップ・入力・スクロールを行います。")
         Spacer(Modifier.height(12.dp))
-        FeatureCard(Icons.Rounded.PanTool, MaterialShapes.Gem, "いつでも停止",
-            "画面上に浮かぶバーに進行状況が表示され、停止ボタンですぐに止められます。")
+        FeatureCard(Icons.Rounded.PanTool, MaterialShapes.Gem, "ライブアップデートで進行状況",
+            "実行中のタスクは通知のライブアップデートに表示されます。考えていること・今の操作・進み具合がひと目でわかり、停止ボタンですぐに止められます。")
+        Spacer(Modifier.height(12.dp))
+        FeatureCard(Icons.Rounded.Lock, MaterialShapes.Clover4Leaf, "すべて端末内で処理",
+            "パスワードなどの機密情報も読み取り・入力できます。処理はすべてこの端末の中だけで行われ、外部に送信されることはありません。")
         Spacer(Modifier.height(12.dp))
         FeatureCard(Icons.Rounded.Shield, MaterialShapes.Arch, "危険な操作は確認",
-            "送信・購入・削除などの前に必ず確認します。パスワード欄には触れません。")
+            "送信・購入・削除などの前に、通知のボタンまたはアプリ内のダイアログで許可を求めます。")
     }
 }
 
@@ -407,14 +411,14 @@ private fun PermissionsPage(next: () -> Unit) {
     // Poll briefly as well, because some settings screens return without a resume.
     LaunchedEffect(Unit) { while (true) { delay(1500); tick++ } }
     val notif = remember(tick) { Permissions.notificationsGranted(context) }
-    val overlay = remember(tick) { Permissions.overlayGranted(context) }
+    val promoted = remember(tick) { Permissions.promotedGranted(context) }
     val a11y = remember(tick) { Permissions.accessibilityGranted(context) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
-    val all = notif && overlay && a11y
+    val all = notif && a11y
 
     PageScaffold(
         title = "権限の設定",
-        subtitle = "3 つの許可が必要です。設定画面から戻ると自動で反映されます。",
+        subtitle = "通知とユーザー補助の許可が必要です。ライブアップデートの許可もおすすめです。設定画面から戻ると自動で反映されます。",
         primaryLabel = if (all) "次へ" else "すべて許可すると次へ進めます",
         primaryEnabled = all,
         onPrimary = next,
@@ -423,7 +427,7 @@ private fun PermissionsPage(next: () -> Unit) {
     ) {
         PermissionRow(
             icon = Icons.Rounded.Notifications, title = "通知",
-            description = "ダウンロードと実行状況を通知に表示します。",
+            description = "ダウンロードの進み具合と、実行中のタスク・操作の確認を通知で表示します。",
             granted = notif, actionLabel = "通知を許可",
             onAction = {
                 runCatching { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
@@ -432,11 +436,30 @@ private fun PermissionsPage(next: () -> Unit) {
         )
         Spacer(Modifier.height(12.dp))
         PermissionRow(
-            icon = Icons.Rounded.Layers, title = "他のアプリの上に重ねて表示",
-            description = "実行中の状態と停止ボタンを画面の上に表示します。",
-            granted = overlay, actionLabel = "設定を開く",
-            onAction = { Permissions.openOverlaySettings(context) },
-        )
+            icon = Icons.Rounded.NotificationsActive, title = "ライブアップデート",
+            description = if (Permissions.liveUpdatesSupported) {
+                "実行中のタスクをステータスバーのチップとロック画面に常に表示します（Android 16 以降）。"
+            } else {
+                "この Android バージョンでは通常の通知で進行状況を表示します。設定は不要です。"
+            },
+            granted = notif && promoted, actionLabel = "許可する",
+            onAction = {
+                if (!notif) {
+                    runCatching { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                        .onFailure { Permissions.openNotificationSettings(context) }
+                } else {
+                    Permissions.openPromotionSettings(context)
+                }
+            },
+        ) {
+            if (Permissions.liveUpdatesSupported && notif && !promoted) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "開いた画面で「ライブアップデート」（または「プロモート通知を許可」）をオンにしてください。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         Spacer(Modifier.height(12.dp))
         PermissionRow(
             icon = Icons.Rounded.Accessibility, title = "ユーザー補助",
@@ -552,7 +575,7 @@ private fun DonePage(onFinished: () -> Unit) {
         Text("準備ができました", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp))
         Text(
-            "やりたいことを入力して実行するだけ。\n画面上のバーからいつでも停止できます。",
+            "やりたいことを入力して実行するだけ。\n進行状況は通知のライブアップデートに表示され、いつでも停止できます。",
             style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, color = scheme.onSurfaceVariant,
         )
         Spacer(Modifier.weight(1f))

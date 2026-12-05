@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mouse pointer. Monochrome: used as the notification small icon and Live Update tracker. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5.6,2.4C5.0,1.9 4.0,2.3 4.0,3.1L4.0,19.2C4.0,20.1 5.1,20.5 5.7,19.9L9.4,16.3L11.9,21.7C12.2,22.3 12.9,22.6 13.5,22.3L15.1,21.6C15.7,21.3 16.0,20.6 15.7,20.0L13.2,14.7L18.4,14.7C19.3,14.7 19.7,13.6 19.1,13.0Z" />
+</vector>

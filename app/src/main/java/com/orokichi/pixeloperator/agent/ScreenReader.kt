@@ -24,7 +24,8 @@ class ScreenSnapshot(
 
 /**
  * Turns the accessibility tree of the active window into a compact, numbered list the model can
- * reference by id. Password fields are masked and never exposed.
+ * reference by id. Everything stays on the device, so password fields are listed like any other
+ * field (their text is usually already masked by the system).
  */
 object ScreenReader {
     private const val MAX_NODES = 110
@@ -53,7 +54,6 @@ object ScreenReader {
                 val id = nextId++
                 val r = Rect().also { n.getBoundsInScreen(it) }
                 val label = when {
-                    password -> "[パスワード欄: 操作禁止]"
                     text.isNotEmpty() -> text
                     desc.isNotEmpty() -> desc
                     hint.isNotEmpty() -> "hint:$hint"
@@ -74,13 +74,13 @@ object ScreenReader {
                     .append('[').append(id).append("] ")
                     .append(typeOf(n))
                 if (label.isNotEmpty()) lines.append(" \"").append(label).append('"')
-                if (!password && desc.isNotEmpty() && text.isNotEmpty() && desc != text) {
+                if (password) lines.append(" (password)")
+                if (desc.isNotEmpty() && text.isNotEmpty() && desc != text) {
                     lines.append(" (").append(desc.take(40)).append(')')
                 }
                 if (flags.isNotEmpty()) lines.append(" {").append(flags.joinToString(",")).append('}')
                 lines.append('\n')
             }
-            if (password) return
             for (i in 0 until n.childCount) {
                 val c = n.getChild(i) ?: continue
                 visit(c, depth + if (interactive || hasContent) 1 else 0)

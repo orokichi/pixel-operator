@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.orokichi.pixeloperator.agent.OperatorAccessibilityService
 
@@ -16,19 +17,24 @@ object Permissions {
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    fun overlayGranted(context: Context): Boolean = Settings.canDrawOverlays(context)
+    /** Live Updates exist from Android 16 (API 36). Older versions show a normal ongoing notification. */
+    val liveUpdatesSupported: Boolean get() = Build.VERSION.SDK_INT >= 36
+
+    /** Whether the user allows this app's Live Updates (promoted notifications). True where not applicable. */
+    fun promotedGranted(context: Context): Boolean =
+        !liveUpdatesSupported || runCatching { NotificationManagerCompat.from(context).canPostPromotedNotifications() }.getOrDefault(false)
 
     fun accessibilityGranted(context: Context): Boolean = OperatorAccessibilityService.isEnabled(context)
 
     fun allGranted(context: Context) =
-        notificationsGranted(context) && overlayGranted(context) && accessibilityGranted(context)
+        notificationsGranted(context) && accessibilityGranted(context)
 
-    fun openOverlaySettings(context: Context) {
-        val i = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+    /** Opens the per-app "Live Updates" (promoted notifications) toggle, else the app's notification settings. */
+    fun openPromotionSettings(context: Context) {
+        val i = Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS")
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(i) }.onFailure {
-            context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
+        runCatching { context.startActivity(i) }.onFailure { openNotificationSettings(context) }
     }
 
     /** Opens this service's page in accessibility settings when possible, else the main list. */

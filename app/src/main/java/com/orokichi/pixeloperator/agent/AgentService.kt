@@ -1,116 +1,103 @@
 package com.orokichi.pixeloperator.agent
 
-import android.app.Notification
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.provider.Settings
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
-import com.orokichi.pixeloperator.MainActivity
-import com.orokichi.pixeloperator.PixelOperatorApp
-import com.orokichi.pixeloperator.overlay.OverlayController
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
-/** Foreground service that hosts an agent run and its floating overlay. */
+/**
+ * Foreground service that hosts an agent run. Progress is shown as a Live Update (promoted
+ * ongoing notification) that is refreshed during the run; risky actions are confirmed through
+ * notification actions (許可 / 拒否) or the in-app dialog.
+ */
 class AgentService : LifecycleService() {
-    private var overlay: OverlayController? = null
     private var watcher: Job? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
-            ACTION_STOP -> {
-                AgentController.stop()
-                return START_NOT_STICKY
-            }
+            ACTION_STOP -> AgentController.stop()
+            ACTION_APPROVE -> AgentController.answerConfirm(true)
+            ACTION_DENY -> AgentController.answerConfirm(false)
             ACTION_START -> {
                 val goal = intent.getStringExtra(EXTRA_GOAL).orEmpty()
-                startForeground(NOTIFICATION_ID, notification("準備中", goal), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-                if (Settings.canDrawOverlays(this) && overlay == null) {
-                    overlay = OverlayController(this, this).also { it.show() }
-                }
-                AgentController.start(this, goal, lifecycleScope)
-                watch(goal)
+                val title = intent.getStringExtra(EXTRA_TITLE)
+                val plan = intent.getStringArrayListExtra(EXTRA_PLAN)?.toList().orEmpty()
+                val initial = AgentUiState(
+                    phase = AgentPhase.LOADING, goal = goal,
+                    title = title?.takeIf { it.isNotBlank() } ?: Humanizer.fallbackTitle(goal),
+                    plan = plan, action = Humanizer.loading,
+                )
+                startForeground(NOTIFICATION_ID, LiveUpdate.running(this, initial), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                AgentController.start(this, goal, title, plan, lifecycleScope)
+                watch()
             }
         }
+        if (intent?.action != ACTION_START && watcher == null && !AgentController.state.value.active) stopSelf()
         return START_NOT_STICKY
     }
 
-    private fun watch(goal: String) {
+    private fun watch() {
         watcher?.cancel()
         watcher = lifecycleScope.launch {
+            val nm = getSystemService(NotificationManager::class.java)
             var sawActive = false
-            AgentController.state.collect { s ->
-                val nm = getSystemService(NotificationManager::class.java)
+            var confirmShown = false
+            AgentController.state.conflate().collect { s ->
                 if (s.active) {
                     sawActive = true
-                    val line = when (s.phase) {
-                        AgentPhase.ACTING -> "ステップ ${s.step}/${s.maxSteps} · ${s.currentTool ?: ""}"
-                        else -> "ステップ ${s.step}/${s.maxSteps} · ${s.phase.label}"
+                    nm.notify(NOTIFICATION_ID, LiveUpdate.running(this@AgentService, s))
+                    val needConfirm = s.phase == AgentPhase.CONFIRM && s.confirmText != null
+                    if (needConfirm && !confirmShown) {
+                        nm.notify(CONFIRM_ID, LiveUpdate.confirm(this@AgentService, s.confirmText.orEmpty()))
+                        confirmShown = true
+                    } else if (!needConfirm && confirmShown) {
+                        nm.cancel(CONFIRM_ID)
+                        confirmShown = false
                     }
-                    nm.notify(NOTIFICATION_ID, notification(line, goal))
+                    // Live Updates are rate limited by the system; a few updates per second is plenty.
+                    delay(350)
                 } else if (sawActive) {
-                    // Run ended: leave the result on the overlay briefly, then shut down.
-                    delay(6_000)
-                    if (!AgentController.state.value.active) {
-                        overlay?.hide()
-                        overlay = null
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf()
-                    }
+                    nm.cancel(CONFIRM_ID)
+                    stopForeground(STOP_FOREGROUND_DETACH)
+                    nm.notify(NOTIFICATION_ID, LiveUpdate.ended(this@AgentService, s))
+                    stopSelf()
+                    watcher?.cancel()
                 }
             }
         }
-    }
-
-    private fun notification(text: String, goal: String): Notification {
-        val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val stop = PendingIntent.getService(
-            this, 2, Intent(this, AgentService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        return NotificationCompat.Builder(this, PixelOperatorApp.CHANNEL_AGENT)
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(goal.ifBlank { "Pixel Operator" })
-            .setContentText(text)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setContentIntent(open)
-            .addAction(0, "停止", stop)
-            .build()
-    }
-
-    override fun onDestroy() {
-        overlay?.hide()
-        overlay = null
-        super.onDestroy()
     }
 
     companion object {
         const val ACTION_START = "start"
         const val ACTION_STOP = "stop"
+        const val ACTION_APPROVE = "approve"
+        const val ACTION_DENY = "deny"
         const val EXTRA_GOAL = "goal"
+        const val EXTRA_TITLE = "title"
+        const val EXTRA_PLAN = "plan"
         const val NOTIFICATION_ID = 42
+        const val CONFIRM_ID = 43
 
-        fun start(context: Context, goal: String) {
+        fun start(context: Context, goal: String, title: String? = null, plan: List<String> = emptyList()) {
             AgentController.reset()
-            val i = Intent(context, AgentService::class.java).setAction(ACTION_START).putExtra(EXTRA_GOAL, goal)
+            context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+            val i = Intent(context, AgentService::class.java).setAction(ACTION_START)
+                .putExtra(EXTRA_GOAL, goal)
+                .putExtra(EXTRA_TITLE, title)
+                .putStringArrayListExtra(EXTRA_PLAN, ArrayList(plan))
             ContextCompat.startForegroundService(context, i)
         }
 
         fun stop(context: Context) {
             AgentController.stop()
-            context.startService(Intent(context, AgentService::class.java).setAction(ACTION_STOP))
         }
     }
 }

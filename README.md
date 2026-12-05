@@ -18,9 +18,14 @@
 画面スナップショット（番号付き UI 要素）→ Gemma 4 → ツール呼び出し → 実行 → 新しい画面を観察 → …
 ```
 
-- ツール（各 0〜2 引数）: `read_screen` `tap(id)` `long_press(id)` `type_text(id, text)` `press_enter(id)` `scroll(direction)` `back` `home` `recents` `open_notifications` `open_app(name)` `wait(seconds)` `finish(summary)`
+- ツール（各 0〜2 引数）: `read_screen` `tap(id)` `long_press(id)` `type_text(id, text)` `press_enter(id)` `scroll(direction)` `back` `home` `recents` `open_notifications` `open_app(name)` `wait(seconds)` `finish(summary)` `revise_plan(steps, reason)`
 - LiteRT-LM のネイティブツール呼び出し（`OpenApiTool`、手動実行モード）。テキストで出力された呼び出しもフォールバックで解析
-- ステップ上限・停止ボタン（オーバーレイ / 通知）・送信/購入/削除の前の確認・パスワード欄は読み取らず入力もしない
+- 実行中のタスクは Android 16 のライブアップデート（`ProgressStyle` のプロモート通知）に表示: タスク名・考え・現在の操作・進行バー・停止ボタン。Android 15 以前は通常の通知
+- ユーザーに見せる表示はすべて自然な日本語（例: 「Wi-Fi」をタップ）。関数名や JSON は表示しない
+- 目標を達成すると自動で終了（各操作後の達成チェック + finish）
+- プランモード: 先に手順を提案し、承諾 / 修正 / キャンセル。実行中は画面に合わせてプランを自動調整
+- ステップ上限・停止ボタン・送信/購入/削除の前の確認（通知の許可/拒否ボタンまたはアプリ内ダイアログ）
+- すべて端末内で処理するため、パスワードなどの機密情報も読み取り・入力可能
 - GPU バックエンドを優先し、失敗時は CPU に自動フォールバック
 
 ## 技術スタック

@@ -17,8 +17,8 @@ android {
         applicationId = "com.orokichi.pixeloperator"
         minSdk = 31
         targetSdk = 37
-        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "1.0.0"
+        versionCode = (System.getenv("VERSION_CODE") ?: "10100").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "1.1.0"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 

@@ -13,7 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-enum class StepKind { INFO, MODEL, TOOL, RESULT, CONFIRM, ERROR }
+enum class StepKind { INFO, MODEL, TOOL, RESULT, CONFIRM, ERROR, PLAN, CHECK }
 
 enum class RunStatus(val label: String) {
     RUNNING("実行中"), SUCCESS("完了"), FAILED("失敗"), STOPPED("停止"), LIMIT("上限到達")
@@ -25,6 +25,8 @@ data class StepRecord(
     val title: String,
     val detail: String,
     val time: Long = System.currentTimeMillis(),
+    /** ActionKind name for TOOL steps; empty for records written by v1.0. */
+    val action: String = "",
 )
 
 data class RunRecord(
@@ -37,6 +39,8 @@ data class RunRecord(
     val model: String = "",
     val backend: String = "",
     val steps: List<StepRecord> = emptyList(),
+    val title: String = "",
+    val plan: List<String> = emptyList(),
 )
 
 class HistoryStore(context: Context) {
@@ -95,12 +99,13 @@ class HistoryStore(context: Context) {
             put(JSONObject().apply {
                 put("id", r.id); put("goal", r.goal); put("startedAt", r.startedAt)
                 put("endedAt", r.endedAt ?: 0L); put("status", r.status.name); put("summary", r.summary)
-                put("model", r.model); put("backend", r.backend)
+                put("model", r.model); put("backend", r.backend); put("title", r.title)
+                put("plan", JSONArray(r.plan))
                 put("steps", JSONArray().apply {
                     r.steps.forEach { s ->
                         put(JSONObject().apply {
                             put("i", s.index); put("k", s.kind.name); put("t", s.title)
-                            put("d", s.detail); put("time", s.time)
+                            put("d", s.detail); put("time", s.time); put("a", s.action)
                         })
                     }
                 })
@@ -118,6 +123,7 @@ class HistoryStore(context: Context) {
                 title = s.optString("t"),
                 detail = s.optString("d"),
                 time = s.optLong("time"),
+                action = s.optString("a"),
             )
         }
         return RunRecord(
@@ -130,6 +136,8 @@ class HistoryStore(context: Context) {
             model = o.optString("model"),
             backend = o.optString("backend"),
             steps = steps,
+            title = o.optString("title"),
+            plan = o.optJSONArray("plan")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
         )
     }
 

@@ -23,6 +23,8 @@ data class AppSettings(
     val backend: BackendPref = BackendPref.GPU,
     val stepLimit: Int = 25,
     val confirmRisky: Boolean = true,
+    /** Ask the model after each action whether the goal is already achieved. */
+    val verifyEachStep: Boolean = true,
 ) {
     val model: ModelSpec get() = ModelSpec.byId(modelId)
 }
@@ -34,6 +36,7 @@ class SettingsRepository(private val context: Context) {
         val backend = stringPreferencesKey("backend")
         val stepLimit = intPreferencesKey("step_limit")
         val confirmRisky = booleanPreferencesKey("confirm_risky")
+        val verifyEachStep = booleanPreferencesKey("verify_each_step")
     }
 
     val flow: Flow<AppSettings> = context.dataStore.data.map { read(it) }
@@ -53,6 +56,7 @@ class SettingsRepository(private val context: Context) {
         backend = runCatching { BackendPref.valueOf(p[Keys.backend] ?: "GPU") }.getOrDefault(BackendPref.GPU),
         stepLimit = p[Keys.stepLimit] ?: 25,
         confirmRisky = p[Keys.confirmRisky] ?: true,
+        verifyEachStep = p[Keys.verifyEachStep] ?: true,
     )
 
     private fun write(p: MutablePreferences, s: AppSettings) {
@@ -61,5 +65,6 @@ class SettingsRepository(private val context: Context) {
         p[Keys.backend] = s.backend.name
         p[Keys.stepLimit] = s.stepLimit
         p[Keys.confirmRisky] = s.confirmRisky
+        p[Keys.verifyEachStep] = s.verifyEachStep
     }
 }

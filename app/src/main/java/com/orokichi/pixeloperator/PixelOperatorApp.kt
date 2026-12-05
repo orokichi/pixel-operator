@@ -30,13 +30,19 @@ class PixelOperatorApp : Application() {
             NotificationChannel(CHANNEL_DOWNLOAD, "モデルのダウンロード", NotificationManager.IMPORTANCE_LOW)
         )
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_AGENT, "エージェントの実行", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_AGENT, "エージェントの実行（ライブアップデート）", NotificationManager.IMPORTANCE_LOW)
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_CONFIRM, "操作の確認", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "送信・購入・削除などの前に許可を求めます"
+            }
         )
     }
 
     companion object {
         const val CHANNEL_DOWNLOAD = "download"
         const val CHANNEL_AGENT = "agent"
+        const val CHANNEL_CONFIRM = "confirm"
         lateinit var instance: PixelOperatorApp
             private set
     }

@@ -19,7 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Accessibility
-import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ButtonDefaults
@@ -62,6 +62,7 @@ import com.orokichi.pixeloperator.model.formatBytes
 import com.orokichi.pixeloperator.ui.Permissions
 import com.orokichi.pixeloperator.ui.components.DownloadPanel
 import com.orokichi.pixeloperator.ui.components.PermissionRow
+import com.orokichi.pixeloperator.ui.components.PrivacyNote
 import com.orokichi.pixeloperator.ui.components.SectionTitle
 import kotlinx.coroutines.launch
 
@@ -79,7 +80,7 @@ fun SettingsScreen(onRestartSetup: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
     val notif = remember(tick) { Permissions.notificationsGranted(context) }
-    val overlay = remember(tick) { Permissions.overlayGranted(context) }
+    val promoted = remember(tick) { Permissions.promotedGranted(context) }
     val a11y = remember(tick) { Permissions.accessibilityGranted(context) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
 
@@ -166,13 +167,27 @@ fun SettingsScreen(onRestartSetup: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("危険な操作の前に確認", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "送信・購入・削除などをタップする前に、画面上のバーで確認します。",
+                    "送信・購入・削除などの前に、通知の「許可 / 拒否」ボタンまたはアプリ内のダイアログで確認します。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Spacer(Modifier.width(12.dp))
             Switch(checked = settings.confirmRisky, onCheckedChange = { v -> update { it.copy(confirmRisky = v) } })
         }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text("操作ごとに達成を確認", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "各操作のあとに目標を達成できたかを Gemma に確かめ、達成していれば自動で終了します。オフにすると少し速くなります。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(checked = settings.verifyEachStep, onCheckedChange = { v -> update { it.copy(verifyEachStep = v) } })
+        }
+        Spacer(Modifier.height(12.dp))
+        PrivacyNote()
 
         Spacer(Modifier.height(20.dp))
         SectionTitle("権限")
@@ -181,9 +196,16 @@ fun SettingsScreen(onRestartSetup: () -> Unit) {
                 .onFailure { Permissions.openNotificationSettings(context) }
         })
         Spacer(Modifier.height(10.dp))
-        PermissionRow(Icons.Rounded.Layers, "他のアプリの上に重ねて表示", "状態バーと停止ボタンを表示します。", overlay, "設定を開く", {
-            Permissions.openOverlaySettings(context)
-        })
+        PermissionRow(
+            Icons.Rounded.NotificationsActive, "ライブアップデート",
+            if (Permissions.liveUpdatesSupported) "実行中のタスクをステータスバーとロック画面に表示します。" else "この Android では通常の通知で表示します。",
+            notif && promoted, "許可する", {
+                if (!notif) {
+                    runCatching { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                        .onFailure { Permissions.openNotificationSettings(context) }
+                } else Permissions.openPromotionSettings(context)
+            },
+        )
         Spacer(Modifier.height(10.dp))
         PermissionRow(Icons.Rounded.Accessibility, "ユーザー補助", "画面の読み取りと操作に使います。", a11y, "ユーザー補助を開く", {
             Permissions.openAccessibilitySettings(context)
@@ -199,7 +221,7 @@ fun SettingsScreen(onRestartSetup: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            "Pixel Operator ${BuildConfig.VERSION_NAME}\nモデル: Google Gemma 4（Apache 2.0） / 実行環境: LiteRT-LM\nすべての推論は端末内で行われます。",
+            "Pixel Operator ${BuildConfig.VERSION_NAME}\nモデル: Google Gemma 4（Apache 2.0） / 実行環境: LiteRT-LM\nすべての処理は端末内で行われます。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(140.dp))

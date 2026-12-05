@@ -66,7 +66,6 @@ class ToolExecutor(
 
     private suspend fun tap(id: Int?, long: Boolean): ToolOutcome {
         val n = node(id) ?: return missing(id)
-        if (n.isPassword) return ToolOutcome("refused: password fields are off limits.")
         if (confirmRisky) {
             val ctxLabel = contextLabel(n)
             if (RiskPolicy.isRisky(ctxLabel)) {
@@ -90,7 +89,6 @@ class ToolExecutor(
 
     private suspend fun typeText(id: Int?, text: String): ToolOutcome {
         val n = node(id) ?: return missing(id)
-        if (n.isPassword) return ToolOutcome("refused: never type into password fields.")
         var target: AccessibilityNodeInfo? = if (n.node.isEditable) n.node else findEditable(n.node)
         if (target == null) {
             clickableAncestor(n.node, false)?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -98,7 +96,6 @@ class ToolExecutor(
             target = service.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         }
         if (target == null) return ToolOutcome("error: [$id] is not a text field.")
-        if (target.isPassword) return ToolOutcome("refused: never type into password fields.")
         target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
@@ -110,7 +107,6 @@ class ToolExecutor(
 
     private suspend fun pressEnter(id: Int?): ToolOutcome {
         val n = node(id) ?: return missing(id)
-        if (n.isPassword) return ToolOutcome("refused: password fields are off limits.")
         if (confirmRisky && RiskPolicy.isMessagingApp(snapshot.packageName)) {
             val ok = gate.approve("メッセージアプリで送信（Enter）します。続けますか？")
             if (!ok) return ToolOutcome("The user declined sending. Call finish or choose another way.")
