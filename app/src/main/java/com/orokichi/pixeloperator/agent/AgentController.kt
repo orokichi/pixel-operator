@@ -645,7 +645,7 @@ object AgentController {
     }
 
     /** State update for the running run; ignored once the run has ended (e.g. after 停止). */
-    private inline fun st(crossinline f: (AgentUiState) -> AgentUiState) {
+    private fun st(f: (AgentUiState) -> AgentUiState) {
         if (::record.isInitialized && endedRunId == record.id) return
         _state.update { f(it) }
     }
