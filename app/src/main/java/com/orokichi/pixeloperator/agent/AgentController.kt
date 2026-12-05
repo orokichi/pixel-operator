@@ -22,6 +22,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -105,6 +106,8 @@ object AgentController {
 
     private var job: Job? = null
     private var planJob: Job? = null
+    /** Plan generation outlives the screen that asked for it (tab switches, rotation). */
+    private val planScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var conversation: Conversation? = null
     @Volatile private var pendingConfirm: CompletableDeferred<Boolean>? = null
     @Volatile private var verifyAvailable = true
@@ -117,12 +120,13 @@ object AgentController {
 
     // ---------------------------------------------------------------- plan mode
 
+    @Suppress("UNUSED_PARAMETER")
     fun proposePlan(context: Context, goal: String, feedback: String?, scope: CoroutineScope) {
         planJob?.cancel()
         val previous = _plan.value.takeIf { it.phase == PlanPhase.READY && it.goal == goal }
         _plan.value = PlanUiState(PlanPhase.GENERATING, goal, previous?.title.orEmpty(), emptyList())
         val app = context.applicationContext as PixelOperatorApp
-        planJob = scope.launch(Dispatchers.Default) {
+        planJob = planScope.launch {
             try {
                 val settings = app.settings.current()
                 val loaded = LlmRuntime.obtain(context, settings.model, settings.backend)
