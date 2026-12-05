@@ -157,9 +157,15 @@ fun PixelOperatorTheme(content: @Composable () -> Unit) {
     }
     MaterialExpressiveTheme(
         colorScheme = scheme,
-        motionScheme = MotionScheme.expressive(),
+        motionScheme = AppMotion,
         shapes = AppShapes,
         typography = AppTypography,
         content = content,
     )
 }
+
+/**
+ * The app's motion scheme for non-composable contexts (AnimatedContent transitionSpec lambdas).
+ * Same instance the theme provides, so springs stay consistent.
+ */
+val AppMotion: MotionScheme = MotionScheme.expressive()

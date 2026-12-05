@@ -2,6 +2,7 @@
 
 package com.orokichi.pixeloperator
 
+import com.orokichi.pixeloperator.ui.theme.AppMotion
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -49,9 +50,9 @@ class MainActivity : ComponentActivity() {
                     AnimatedContent(
                         targetState = screen,
                         transitionSpec = {
-                            (fadeIn(MaterialTheme.motionScheme.slowEffectsSpec()) +
-                                scaleIn(MaterialTheme.motionScheme.slowSpatialSpec(), initialScale = 0.92f)) togetherWith
-                                fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                            (fadeIn(AppMotion.slowEffectsSpec()) +
+                                scaleIn(AppMotion.slowSpatialSpec(), initialScale = 0.92f)) togetherWith
+                                fadeOut(AppMotion.fastEffectsSpec())
                         },
                         label = "root",
                     ) { s ->

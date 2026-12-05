@@ -2,6 +2,7 @@
 
 package com.orokichi.pixeloperator.ui.onboarding
 
+import com.orokichi.pixeloperator.ui.theme.AppMotion
 import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -179,8 +180,8 @@ fun OnboardingFlow(onFinished: () -> Unit) {
                     AnimatedContent(
                         targetState = page,
                         transitionSpec = {
-                            scaleIn(MaterialTheme.motionScheme.defaultSpatialSpec(), initialScale = 0.4f) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) togetherWith
-                                scaleOut(targetScale = 0.4f) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                            scaleIn(AppMotion.defaultSpatialSpec(), initialScale = 0.4f) + fadeIn(AppMotion.defaultEffectsSpec()) togetherWith
+                                scaleOut(targetScale = 0.4f) + fadeOut(AppMotion.fastEffectsSpec())
                         },
                         label = "heroIcon",
                     ) { p ->
@@ -205,8 +206,8 @@ fun OnboardingFlow(onFinished: () -> Unit) {
                 targetState = page,
                 transitionSpec = {
                     val dir = if (forward) 1 else -1
-                    (slideInHorizontally(slideSpec) { it * dir / 3 } + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec())) togetherWith
-                        (slideOutHorizontally(slideSpec) { -it * dir / 3 } + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()))
+                    (slideInHorizontally(slideSpec) { it * dir / 3 } + fadeIn(AppMotion.defaultEffectsSpec())) togetherWith
+                        (slideOutHorizontally(slideSpec) { -it * dir / 3 } + fadeOut(AppMotion.fastEffectsSpec()))
                 },
                 modifier = Modifier.weight(1f),
                 label = "page",

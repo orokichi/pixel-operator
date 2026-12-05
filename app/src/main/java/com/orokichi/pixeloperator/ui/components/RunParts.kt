@@ -2,6 +2,7 @@
 
 package com.orokichi.pixeloperator.ui.components
 
+import com.orokichi.pixeloperator.ui.theme.AppMotion
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -134,8 +135,8 @@ fun ActionBadge(kind: ActionKind, size: Dp, text: String = "", modifier: Modifie
         AnimatedContent(
             targetState = kind.icon(text),
             transitionSpec = {
-                (scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.4f) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec())) togetherWith
-                    fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                (scaleIn(AppMotion.fastSpatialSpec(), initialScale = 0.4f) + fadeIn(AppMotion.fastEffectsSpec())) togetherWith
+                    fadeOut(AppMotion.fastEffectsSpec())
             },
             label = "badgeIcon",
         ) { icon -> Icon(icon, null, tint = fg, modifier = Modifier.size(size * 0.48f)) }

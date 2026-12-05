@@ -2,6 +2,7 @@
 
 package com.orokichi.pixeloperator.ui.main
 
+import com.orokichi.pixeloperator.ui.theme.AppMotion
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -180,9 +181,9 @@ fun HomeScreen(
         AnimatedContent(
             targetState = showLive,
             transitionSpec = {
-                (fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
-                    scaleIn(MaterialTheme.motionScheme.defaultSpatialSpec(), initialScale = 0.92f)) togetherWith
-                    fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                (fadeIn(AppMotion.defaultEffectsSpec()) +
+                    scaleIn(AppMotion.defaultSpatialSpec(), initialScale = 0.92f)) togetherWith
+                    fadeOut(AppMotion.fastEffectsSpec())
             },
             label = "hero",
         ) { live ->
@@ -284,8 +285,8 @@ private fun HomeHeader(modelTitle: String, ready: Boolean, agent: AgentUiState) 
                     else -> "何をしますか？"
                 },
                 transitionSpec = {
-                    (slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 2 } + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec())) togetherWith
-                        (slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { -it / 2 } + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()))
+                    (slideInVertically(AppMotion.defaultSpatialSpec()) { it / 2 } + fadeIn(AppMotion.defaultEffectsSpec())) togetherWith
+                        (slideOutVertically(AppMotion.defaultSpatialSpec()) { -it / 2 } + fadeOut(AppMotion.fastEffectsSpec()))
                 },
                 label = "greeting",
             ) { t -> Text(t, style = MaterialTheme.typography.displaySmallEmphasized) }
@@ -391,7 +392,7 @@ private fun Composer(
                     )
                     AnimatedContent(
                         targetState = planMode,
-                        transitionSpec = { fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) togetherWith fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) },
+                        transitionSpec = { fadeIn(AppMotion.defaultEffectsSpec()) togetherWith fadeOut(AppMotion.fastEffectsSpec()) },
                         label = "modeHint",
                     ) { p ->
                         Text(
@@ -423,8 +424,8 @@ private fun Composer(
                     AnimatedContent(
                         targetState = planMode,
                         transitionSpec = {
-                            scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.3f) togetherWith
-                                fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                            scaleIn(AppMotion.fastSpatialSpec(), initialScale = 0.3f) togetherWith
+                                fadeOut(AppMotion.fastEffectsSpec())
                         },
                         label = "runIcon",
                     ) { p ->
@@ -736,8 +737,8 @@ private fun StatusOrb(s: AgentUiState) {
         AnimatedContent(
             targetState = s.active,
             transitionSpec = {
-                scaleIn(MaterialTheme.motionScheme.defaultSpatialSpec(), initialScale = 0.5f) togetherWith
-                    fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                scaleIn(AppMotion.defaultSpatialSpec(), initialScale = 0.5f) togetherWith
+                    fadeOut(AppMotion.fastEffectsSpec())
             },
             label = "orb",
         ) { active ->
@@ -784,8 +785,8 @@ private fun CurrentAction(s: AgentUiState) {
                 AnimatedContent(
                     targetState = if (s.phase == AgentPhase.CONFIRM) "確認待ち" else action?.text ?: s.phase.label,
                     transitionSpec = {
-                        (slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec())) togetherWith
-                            (slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { -it } + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()))
+                        (slideInVertically(AppMotion.defaultSpatialSpec()) { it } + fadeIn(AppMotion.defaultEffectsSpec())) togetherWith
+                            (slideOutVertically(AppMotion.defaultSpatialSpec()) { -it } + fadeOut(AppMotion.fastEffectsSpec()))
                     },
                     label = "act",
                 ) { t ->
@@ -809,8 +810,8 @@ private fun ProgressSection(s: AgentUiState, onCard: Color) {
             AnimatedContent(
                 targetState = current + 1,
                 transitionSpec = {
-                    (slideInVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it } + fadeIn()) togetherWith
-                        (slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { -it } + fadeOut())
+                    (slideInVertically(AppMotion.fastSpatialSpec()) { it } + fadeIn()) togetherWith
+                        (slideOutVertically(AppMotion.fastSpatialSpec()) { -it } + fadeOut())
                 },
                 label = "stepNo",
             ) { n -> Text("$n", style = MaterialTheme.typography.titleLargeEmphasized, color = onCard) }
