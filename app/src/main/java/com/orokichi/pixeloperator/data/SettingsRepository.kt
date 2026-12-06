@@ -27,6 +27,8 @@ data class AppSettings(
     val verifyEachStep: Boolean = true,
     /** Keep the screen on and the device awake while a run is active. */
     val keepAwake: Boolean = true,
+    /** Show a virtual mouse cursor for taps, scrolls and other actions during a run. */
+    val showCursor: Boolean = true,
 ) {
     val model: ModelSpec get() = ModelSpec.byId(modelId)
 }
@@ -40,6 +42,7 @@ class SettingsRepository(private val context: Context) {
         val confirmRisky = booleanPreferencesKey("confirm_risky")
         val verifyEachStep = booleanPreferencesKey("verify_each_step")
         val keepAwake = booleanPreferencesKey("keep_awake")
+        val showCursor = booleanPreferencesKey("show_cursor")
     }
 
     val flow: Flow<AppSettings> = context.dataStore.data.map { read(it) }
@@ -61,6 +64,7 @@ class SettingsRepository(private val context: Context) {
         confirmRisky = p[Keys.confirmRisky] ?: true,
         verifyEachStep = p[Keys.verifyEachStep] ?: true,
         keepAwake = p[Keys.keepAwake] ?: true,
+        showCursor = p[Keys.showCursor] ?: true,
     )
 
     private fun write(p: MutablePreferences, s: AppSettings) {
@@ -71,5 +75,6 @@ class SettingsRepository(private val context: Context) {
         p[Keys.confirmRisky] = s.confirmRisky
         p[Keys.verifyEachStep] = s.verifyEachStep
         p[Keys.keepAwake] = s.keepAwake
+        p[Keys.showCursor] = s.showCursor
     }
 }

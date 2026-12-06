@@ -30,6 +30,7 @@ fun interface RiskGate {
 class ToolExecutor(
     private val context: Context,
     private val confirmRisky: Boolean,
+    private val showCursor: Boolean = true,
     private val gate: RiskGate,
 ) {
     var snapshot: ScreenSnapshot = ScreenSnapshot.EMPTY
@@ -83,6 +84,7 @@ class ToolExecutor(
         }
         val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
         val fresh = resolve(n)
+        cursorClick(fresh, n.bounds, long)
         val target = fresh?.let { clickableAncestor(it, long) }
         val done = target?.performAction(action) == true
         if (!done) {
@@ -132,6 +134,7 @@ class ToolExecutor(
         Log.d(TAG, "type_text target via $how cls=${target.className} focused=${target.isFocused} password=${target.isPassword}")
 
         val password = target.isPassword || requested?.isPassword == true
+        if (how != "after-tap") cursorClick(target, requested?.bounds, false)
         val result = enterText(target, text, password)
         settle(400)
         val label = requested?.label?.takeIf { how == "requested" }.orEmpty()
@@ -171,6 +174,7 @@ class ToolExecutor(
         // Fallback 2: a real tap on the field, then SET_TEXT on the node that has the cursor.
         val b = Rect().also { t.getBoundsInScreen(it) }
         if (!b.isEmpty) {
+            cursorClick(null, b, false)
             service.tapAt(b.exactCenterX(), b.exactCenterY())
             val f = waitForFocusedInput(1_000)
             if (f != null) {
@@ -247,6 +251,7 @@ class ToolExecutor(
     }
 
     private suspend fun tapNode(n: AccessibilityNodeInfo, fallback: Rect) {
+        cursorClick(n, fallback, false)
         val done = clickableAncestor(n, false)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
         if (!done) {
             val b = Rect().also { n.getBoundsInScreen(it) }.takeIf { !it.isEmpty } ?: fallback
@@ -331,18 +336,24 @@ class ToolExecutor(
         val h = (area?.height() ?: dm.heightPixels).toFloat()
         val cx = left + w / 2
         val cy = top + h / 2
-        val ok = when (direction) {
-            "down" -> service.swipe(cx, top + h * 0.78f, cx, top + h * 0.25f)
-            "up" -> service.swipe(cx, top + h * 0.25f, cx, top + h * 0.78f)
-            "right" -> service.swipe(left + w * 0.85f, cy, left + w * 0.15f, cy)
-            "left" -> service.swipe(left + w * 0.15f, cy, left + w * 0.85f, cy)
+        val p = when (direction) {
+            "down" -> floatArrayOf(cx, top + h * 0.78f, cx, top + h * 0.25f)
+            "up" -> floatArrayOf(cx, top + h * 0.25f, cx, top + h * 0.78f)
+            "right" -> floatArrayOf(left + w * 0.85f, cy, left + w * 0.15f, cy)
+            "left" -> floatArrayOf(left + w * 0.15f, cy, left + w * 0.85f, cy)
             else -> return ToolOutcome("error: direction must be down, up, left or right.", attachScreen = false)
         }
+        if (showCursor) {
+            service.cursor.prepareSwipe(p[0], p[1])
+            service.cursor.swipeAlong(p[0], p[1], p[2], p[3], SWIPE_MS)
+        }
+        val ok = service.swipe(p[0], p[1], p[2], p[3], SWIPE_MS)
         settle(600)
         return if (ok) ToolOutcome("ok: scrolled $direction") else ToolOutcome("error: scroll failed")
     }
 
     private suspend fun global(action: Int, label: String): ToolOutcome {
+        if (showCursor) service.cursor.globalHint()
         val ok = service.performGlobalAction(action)
         settle(700)
         return if (ok) ToolOutcome("ok: $label") else ToolOutcome("error: $label failed")
@@ -374,6 +385,14 @@ class ToolExecutor(
     }
 
     private suspend fun settle(ms: Long = 900) = delay(ms)
+
+    /** Moves the virtual cursor to the element's center and shows a click ripple (visual only). */
+    private suspend fun cursorClick(n: AccessibilityNodeInfo?, fallback: Rect?, long: Boolean) {
+        if (!showCursor) return
+        val b = n?.let { f -> Rect().also { runCatching { f.getBoundsInScreen(it) } } }?.takeIf { !it.isEmpty } ?: fallback
+        if (b == null || b.isEmpty) return
+        service.cursor.clickAt(b.exactCenterX(), b.exactCenterY(), long)
+    }
 
     private fun clickableAncestor(n: AccessibilityNodeInfo, long: Boolean): AccessibilityNodeInfo? {
         var cur: AccessibilityNodeInfo? = n
@@ -408,6 +427,7 @@ class ToolExecutor(
     }
 
     companion object {
+        private const val SWIPE_MS = 350L
         fun toInt(v: Any): Int? = when (v) {
             is Number -> v.toInt()
             is String -> v.trim().trim('"', '[', ']').toDoubleOrNull()?.toInt()

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -196,20 +197,25 @@ fun SettingsScreen(onRestartSetup: () -> Unit) {
             SectionHeader("動作")
             Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                 SwitchItem(
-                    0, 3, Icons.Rounded.Shield, MaterialShapes.Gem, "危険な操作の前に確認",
+                    0, 4, Icons.Rounded.Shield, MaterialShapes.Gem, "危険な操作の前に確認",
                     "送信・購入・削除などの前に、通知の「許可 / 拒否」ボタンまたはアプリ内のダイアログで確認します。",
                     settings.confirmRisky,
                 ) { v -> update { it.copy(confirmRisky = v) } }
                 SwitchItem(
-                    1, 3, Icons.Rounded.TaskAlt, MaterialShapes.Sunny, "操作ごとに達成を確認",
+                    1, 4, Icons.Rounded.TaskAlt, MaterialShapes.Sunny, "操作ごとに達成を確認",
                     "各操作のあとに目標を達成できたかを Gemma に確かめ、達成していれば自動で終了します。オフにすると少し速くなります。",
                     settings.verifyEachStep,
                 ) { v -> update { it.copy(verifyEachStep = v) } }
                 SwitchItem(
-                    2, 3, Icons.Rounded.LightMode, MaterialShapes.Cookie9Sided, "操作中はスリープしない",
+                    2, 4, Icons.Rounded.LightMode, MaterialShapes.Cookie9Sided, "操作中はスリープしない",
                     "実行中は画面をつけたままにして、画面が消えたりロックされたりしないようにします。終了・停止すると元に戻ります。",
                     settings.keepAwake,
                 ) { v -> update { it.copy(keepAwake = v) } }
+                SwitchItem(
+                    3, 4, Icons.Rounded.Mouse, MaterialShapes.Pill, "操作中にカーソルを表示",
+                    "タップやスクロールの位置を仮想マウスカーソルで画面に表示します。表示のみで操作には影響しません。",
+                    settings.showCursor,
+                ) { v -> update { it.copy(showCursor = v) } }
             }
             Spacer(Modifier.height(12.dp))
             PrivacyNote()

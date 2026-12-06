@@ -276,7 +276,7 @@ object AgentController {
                     }
                 }
 
-                val executor = ToolExecutor(context, settings.confirmRisky) { text -> askUser(text) }
+                val executor = ToolExecutor(context, settings.confirmRisky, settings.showCursor) { text -> askUser(text) }
                 watchAccessibility {
                     runLoop(app, loaded.engine, executor, goal, settings.stepLimit, settings.verifyEachStep, settings.keepAwake)
                 }
@@ -293,6 +293,7 @@ object AgentController {
                     runCatching { conversation?.close() }
                     conversation = null
                     RunWakeLock.release()
+                    removeCursor()
                 }
             }
         }
@@ -322,6 +323,7 @@ object AgentController {
         runCatching { askConversation?.cancelProcess() }
         job?.cancel()
         RunWakeLock.release()
+        removeCursor()
         if (_state.value.active) {
             log(_state.value.step, StepKind.INFO, "停止しました", "停止ボタンで中断しました")
             end(PixelOperatorApp.instance, RunStatus.STOPPED, "停止しました。", AgentPhase.STOPPED)
@@ -691,6 +693,10 @@ object AgentController {
         }
     }
 
+    private fun removeCursor() {
+        runCatching { OperatorAccessibilityService.instance?.cursor?.remove() }
+    }
+
     /** Fatal error: ends the run as エラー with the reason. */
     private fun fail(app: PixelOperatorApp, err: AgentError, runId: String) {
         val e = err.copy(recovery = Recovery.STOPPED)
@@ -713,6 +719,7 @@ object AgentController {
         if (record.id != id || endedRunId == id) return
         endedRunId = id
         RunWakeLock.release()
+        removeCursor()
         noticeJob?.cancel()
         record = record.copy(endedAt = System.currentTimeMillis(), status = status, summary = message)
         app.history.upsert(record)

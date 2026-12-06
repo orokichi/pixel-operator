@@ -17,6 +17,9 @@ import kotlin.coroutines.resume
 
 class OperatorAccessibilityService : AccessibilityService() {
 
+    /** Virtual mouse cursor shown during runs (visual only; see CursorOverlay). */
+    val cursor: CursorOverlay by lazy { CursorOverlay(this) }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -30,12 +33,14 @@ class OperatorAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        runCatching { cursor.remove() }
         instance = null
         _connected.value = false
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        runCatching { cursor.remove() }
         instance = null
         _connected.value = false
         super.onDestroy()
@@ -49,6 +54,7 @@ class OperatorAccessibilityService : AccessibilityService() {
      */
     fun appRoot(): AccessibilityNodeInfo? {
         val wins = runCatching { windows }.getOrNull().orEmpty()
+        // TYPE_ACCESSIBILITY_OVERLAY also covers our own cursor overlay window (CursorOverlay).
         val usable = wins.filter {
             it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
                 it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY &&
@@ -58,7 +64,8 @@ class OperatorAccessibilityService : AccessibilityService() {
         fun isOwn(r: AccessibilityNodeInfo?) = r?.packageName?.toString() == packageName
         val active = rootInActiveWindow
         val activeWin = active?.windowId?.let { id -> wins.firstOrNull { it.id == id } }
-        val activeOk = active != null && !isOwn(active) && activeWin?.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD
+        val activeOk = active != null && !isOwn(active) && activeWin?.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+            activeWin?.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
         // The notification shade / quick settings is a system window; when it is open and active, use it.
         val picked = when {
             activeOk && activeWin != null && activeWin.type == AccessibilityWindowInfo.TYPE_SYSTEM && (activeWin.isFocused || activeWin.isActive) -> active
@@ -68,7 +75,7 @@ class OperatorAccessibilityService : AccessibilityService() {
                 ?: usable.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
                     .mapNotNull { w -> rootOf(w)?.takeIf { !isOwn(it) }?.let { r -> r to area(w) } }
                     .maxByOrNull { it.second }?.first
-                ?: active
+                ?: active?.takeIf { activeWin?.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
         }
         if (picked !== active) Log.d(TAG, "appRoot: using ${picked?.packageName} instead of active ${active?.packageName}")
         return picked
