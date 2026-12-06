@@ -31,6 +31,7 @@ class AgentService : LifecycleService() {
                 val goal = intent.getStringExtra(EXTRA_GOAL).orEmpty()
                 val title = intent.getStringExtra(EXTRA_TITLE)
                 val plan = intent.getStringArrayListExtra(EXTRA_PLAN)?.toList().orEmpty()
+                val thread = intent.getStringExtra(EXTRA_THREAD).orEmpty()
                 if (goal.isBlank()) {
                     stopSelf()
                     return START_NOT_STICKY
@@ -39,10 +40,11 @@ class AgentService : LifecycleService() {
                 val initial = AgentUiState(
                     phase = AgentPhase.LOADING, goal = goal,
                     title = title?.takeIf { it.isNotBlank() } ?: Humanizer.fallbackTitle(goal),
-                    plan = plan, action = Humanizer.loading,
+                    plan = plan, action = Humanizer.loading, threadId = thread,
                 )
                 startForeground(NOTIFICATION_ID, LiveUpdate.running(this, initial), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-                AgentController.start(this, goal, title, plan, lifecycleScope)
+                getSystemService(NotificationManager::class.java).cancel(ReturnToApp.RESULT_ID)
+                AgentController.start(this, goal, title, plan, lifecycleScope, thread)
                 watch()
             }
         }
@@ -104,18 +106,28 @@ class AgentService : LifecycleService() {
         const val EXTRA_GOAL = "goal"
         const val EXTRA_TITLE = "title"
         const val EXTRA_PLAN = "plan"
+        const val EXTRA_THREAD = "thread"
         const val NOTIFICATION_ID = 42
         const val CONFIRM_ID = 43
 
-        fun intent(context: Context, action: String, goal: String, title: String?, plan: List<String>): Intent =
+        fun intent(context: Context, action: String, goal: String, title: String?, plan: List<String>, thread: String = ""): Intent =
             Intent(context, AgentService::class.java).setAction(action)
                 .putExtra(EXTRA_GOAL, goal)
                 .putExtra(EXTRA_TITLE, title)
                 .putStringArrayListExtra(EXTRA_PLAN, ArrayList(plan))
+                .putExtra(EXTRA_THREAD, thread)
 
-        fun start(context: Context, goal: String, title: String? = null, plan: List<String> = emptyList()) {
+        fun start(context: Context, goal: String, title: String? = null, plan: List<String> = emptyList(), thread: String = "") {
             AgentController.reset()
-            ContextCompat.startForegroundService(context, intent(context, ACTION_START, goal, title, plan))
+            ContextCompat.startForegroundService(context, intent(context, ACTION_START, goal, title, plan, thread))
+        }
+
+        /** 再試行 for any run in the chat: stops a run still going, then runs the same request in the same chat. */
+        fun retryRun(context: Context, goal: String, title: String?, plan: List<String>, thread: String) {
+            if (goal.isBlank()) return
+            AgentController.stop()
+            AgentController.reset()
+            ContextCompat.startForegroundService(context, intent(context, ACTION_RETRY, goal, title, plan, thread))
         }
 
         /** 再試行: stops anything still running (same path as 停止) and runs the same goal again. */
@@ -124,7 +136,7 @@ class AgentService : LifecycleService() {
             if (s.goal.isBlank()) return
             AgentController.stop()
             AgentController.reset()
-            ContextCompat.startForegroundService(context, intent(context, ACTION_RETRY, s.goal, s.title, s.plan))
+            ContextCompat.startForegroundService(context, intent(context, ACTION_RETRY, s.goal, s.title, s.plan, s.threadId))
         }
 
         /** 停止: the same path as the notification button. */

@@ -44,6 +44,7 @@ enum class AgentPhase(val label: String) {
     THINKING("考え中"),
     ACTING("操作中"),
     CHECKING("達成を確認中"),
+    ANSWERING("回答を作成中"),
     CONFIRM("確認待ち"),
     FINISHED("完了"),
     FAILED("エラー"),
@@ -72,10 +73,15 @@ data class AgentUiState(
     val runId: String? = null,
     /** Current error: recoverable ones clear after a few seconds, a fatal one stays with the ended run. */
     val error: AgentError? = null,
+    /** Final answer for the user (information they asked for), set when the run ends. */
+    val answer: String = "",
+    /** Chat the run belongs to. */
+    val threadId: String = "",
 ) {
     val active: Boolean
         get() = phase == AgentPhase.LOADING || phase == AgentPhase.READING || phase == AgentPhase.THINKING ||
-            phase == AgentPhase.ACTING || phase == AgentPhase.CHECKING || phase == AgentPhase.CONFIRM
+            phase == AgentPhase.ACTING || phase == AgentPhase.CHECKING || phase == AgentPhase.CONFIRM ||
+            phase == AgentPhase.ANSWERING
 
     /** Overall progress 0..1: plan steps when there is a plan, otherwise steps used of the limit. */
     val progress: Float
@@ -96,6 +102,8 @@ data class PlanUiState(
     val steps: List<String> = emptyList(),
     val stream: String = "",
     val error: String? = null,
+    /** Chat the plan was asked in; the approved run joins it. */
+    val threadId: String = "",
 )
 
 /**
@@ -131,6 +139,12 @@ object AgentController {
     private const val GEN_TIMEOUT_MS = 180_000L
 
     private const val TAG = "PixelOpAgent"
+    /** Final answer generation; past this the run ends with the summary it already has. */
+    private const val ANSWER_TIMEOUT_MS = 45_000L
+
+    @Volatile private var returnToApp = true
+    /** Earlier requests and answers in the same chat, given to Gemma as context. */
+    @Volatile private var threadContext = ""
 
     private class InferenceTimeout : RuntimeException("timeout")
 
@@ -143,10 +157,11 @@ object AgentController {
     // ---------------------------------------------------------------- plan mode
 
     @Suppress("UNUSED_PARAMETER")
-    fun proposePlan(context: Context, goal: String, feedback: String?, scope: CoroutineScope) {
+    fun proposePlan(context: Context, goal: String, feedback: String?, scope: CoroutineScope, threadId: String? = null) {
         planJob?.cancel()
+        val thread = threadId ?: _plan.value.threadId
         val previous = _plan.value.takeIf { it.phase == PlanPhase.READY && it.goal == goal }
-        _plan.value = PlanUiState(PlanPhase.GENERATING, goal, previous?.title.orEmpty(), emptyList())
+        _plan.value = PlanUiState(PlanPhase.GENERATING, goal, previous?.title.orEmpty(), emptyList(), threadId = thread)
         val app = context.applicationContext as PixelOperatorApp
         planJob = planScope.launch {
             try {
@@ -165,7 +180,7 @@ object AgentController {
                 }
                 val (title, steps) = parsePlan(text, goal)
                 if (steps.isEmpty()) error("プランを読み取れませんでした。「もう一度」で作り直せます。")
-                _plan.value = PlanUiState(PlanPhase.READY, goal, title, steps)
+                _plan.value = PlanUiState(PlanPhase.READY, goal, title, steps, threadId = thread)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -218,7 +233,7 @@ object AgentController {
 
     // ---------------------------------------------------------------- run
 
-    fun start(context: Context, goal: String, title: String?, plan: List<String>, scope: CoroutineScope) {
+    fun start(context: Context, goal: String, title: String?, plan: List<String>, scope: CoroutineScope, threadId: String = "") {
         // A stopped run may still be unwinding (native calls); a new run does not wait for it.
         if (job?.isActive == true && !stopRequested) return
         val previous = job
@@ -228,8 +243,11 @@ object AgentController {
         job = scope.launch(Dispatchers.Default) {
             previous?.let { withTimeoutOrNull(3_000) { it.join() } }
             val settings = app.settings.current()
+            returnToApp = settings.returnToApp
             val initialTitle = title?.takeIf { it.isNotBlank() } ?: Humanizer.fallbackTitle(goal)
             val myId = UUID.randomUUID().toString()
+            val thread = threadId.ifBlank { myId }
+            threadContext = earlierInThread(app, thread)
             synchronized(this@AgentController) {
                 record = RunRecord(
                     id = myId,
@@ -238,13 +256,14 @@ object AgentController {
                     model = settings.model.title,
                     title = initialTitle,
                     plan = plan,
+                    threadId = thread,
                 )
                 currentRunId = myId
             }
             app.history.upsert(record)
             _state.value = AgentUiState(
                 phase = AgentPhase.LOADING, goal = goal, title = initialTitle, maxSteps = settings.stepLimit,
-                runId = myId, plan = plan, action = Humanizer.loading,
+                runId = myId, plan = plan, action = Humanizer.loading, threadId = thread,
             )
             if (settings.keepAwake) RunWakeLock.hold(app)
             try {
@@ -428,7 +447,7 @@ object AgentController {
                     // The model may consider the task done without saying so. Ask directly.
                     checkGoal(engine, goal, friendlyLog, executor.snapshot.text)?.let { summary ->
                         log(step, StepKind.CHECK, "目標の達成を確認しました", "")
-                        end(app, RunStatus.SUCCESS, summary, AgentPhase.FINISHED)
+                        succeed(app, engine, executor, goal, friendlyLog, summary, null)
                         return
                     }
                 }
@@ -458,6 +477,7 @@ object AgentController {
                 payload["next"]?.let { textReplies.append('\n').append(it).append('\n') }
             }
             var finishedSummary: String? = null
+            var finishedAnswer: String? = null
             var acted = false
             var checkAfter = false
             calls.forEachIndexed { index, call ->
@@ -489,6 +509,7 @@ object AgentController {
                 }
                 if (outcome.finished) {
                     finishedSummary = Humanizer.plain(outcome.summary.orEmpty(), 400).ifBlank { "完了しました。" }
+                    finishedAnswer = outcome.answer
                     respond(call.name, mapOf("result" to "finished"))
                     return@forEachIndexed
                 }
@@ -512,7 +533,7 @@ object AgentController {
 
             finishedSummary?.let {
                 log(step, StepKind.CHECK, "目標を達成しました", "")
-                end(app, RunStatus.SUCCESS, it, AgentPhase.FINISHED)
+                succeed(app, engine, executor, goal, friendlyLog, it, finishedAnswer)
                 return
             }
 
@@ -522,7 +543,7 @@ object AgentController {
                 val summary = checkGoal(engine, goal, friendlyLog, executor.snapshot.text)
                 if (summary != null) {
                     log(step, StepKind.CHECK, "目標の達成を確認しました", "")
-                    end(app, RunStatus.SUCCESS, summary, AgentPhase.FINISHED)
+                    succeed(app, engine, executor, goal, friendlyLog, summary, null)
                     return
                 }
             }
@@ -538,6 +559,101 @@ object AgentController {
             }
         }
         fail(app, AgentError(ErrorKind.STEP_LIMIT, Recovery.STOPPED, "ステップ上限（$maxSteps）に達しました"), record.id)
+    }
+
+    /** Earlier finished requests in the same chat (newest two), so follow-ups like 「もう一度」 make sense. */
+    private fun earlierInThread(app: PixelOperatorApp, thread: String): String {
+        val earlier = app.history.runs.value
+            .filter { it.thread == thread && it.status != RunStatus.RUNNING }
+            .sortedBy { it.startedAt }
+            .takeLast(2)
+        if (earlier.isEmpty()) return ""
+        return buildString {
+            append("Earlier in this chat (context only, the screen may have changed):\n")
+            earlier.forEach { r ->
+                append("- Request: ").append(Humanizer.ellipsize(r.goal, 120))
+                val result = r.answer.ifBlank { r.summary }
+                if (result.isNotBlank()) append(" -> Result: ").append(Humanizer.ellipsize(result.replace('\n', ' '), 160))
+                append('\n')
+            }
+            append('\n')
+        }
+    }
+
+    private val INFO_WORDS = Regex(
+        "[?？]|教えて|調べ|確認|検索|探して|何|なに|いつ|どこ|だれ|誰|いくら|どれ|どんな|どう|天気|予報|予定|読んで|読み上げ|見て|知りたい|ニュース|時間|時刻|残量|一覧|件数|値段|価格|結果",
+    )
+
+    /** Whether the request asks for information, so the final reply should carry an answer. */
+    fun wantsInfo(goal: String): Boolean = INFO_WORDS.containsMatchIn(goal)
+
+    /**
+     * Ends a successful run with a user-facing reply: what was done ([summary]) plus the answer the
+     * user asked for. When finish gave no answer and the request asks for information, Gemma reads the
+     * final screen once more and writes まとめ / 回答.
+     */
+    private suspend fun succeed(
+        app: PixelOperatorApp,
+        engine: Engine,
+        executor: ToolExecutor,
+        goal: String,
+        actions: List<String>,
+        summary: String,
+        answer: String?,
+    ) {
+        val given = cleanAnswer(answer.orEmpty())
+        if (given.isNotBlank() || !wantsInfo(goal)) {
+            end(app, RunStatus.SUCCESS, summary, AgentPhase.FINISHED, answer = given)
+            return
+        }
+        st { it.copy(phase = AgentPhase.ANSWERING, action = Humanizer.answering, reasoning = "") }
+        val composed = try {
+            val screen = withContext(Dispatchers.Main) { executor.refresh() }
+            val prompt = buildString {
+                append("User's request: ").append(goal).append("\n\nActions taken:\n")
+                actions.takeLast(10).forEachIndexed { i, a -> append(i + 1).append(". ").append(a).append('\n') }
+                append("\nAgent's own summary: ").append(summary)
+                append("\n\nCurrent screen:\n").append(screen.text)
+            }
+            withTimeoutOrNull(ANSWER_TIMEOUT_MS) { ask(engine, AgentTools.ANSWER_PROMPT, prompt, 0.2) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            if (stopRequested) throw CancellationException("stopped")
+            if (t is OutOfMemoryError) throw AgentException(ErrorKind.OUT_OF_MEMORY, ErrorClassifier.detailOf(t), t)
+            Log.w(TAG, "answer generation failed: ${t.javaClass.simpleName}")
+            null
+        }
+        val (s2, a2) = parseAnswer(composed.orEmpty())
+        end(app, RunStatus.SUCCESS, s2.ifBlank { summary }, AgentPhase.FINISHED, answer = a2)
+    }
+
+    /** Lenient parse of まとめ / 回答; text without the labels counts as the answer. */
+    fun parseAnswer(text: String): Pair<String, String> {
+        if (text.isBlank()) return "" to ""
+        val summary = StringBuilder()
+        val answer = StringBuilder()
+        var target: StringBuilder? = null
+        val label = Regex("^[*#\\s]*(まとめ|要約|summary|回答|答え|answer)[*\\s]*[:：]\\s*(.*)$", RegexOption.IGNORE_CASE)
+        for (line in text.lines()) {
+            val m = label.find(line.trim())
+            if (m != null) {
+                val key = m.groupValues[1].lowercase()
+                target = if (key == "まとめ" || key == "要約" || key == "summary") summary else answer
+                if (target.isNotEmpty()) target.append('\n')
+                target.append(m.groupValues[2])
+            } else if (line.isNotBlank()) {
+                val t = target ?: answer
+                if (t.isNotEmpty()) t.append('\n')
+                t.append(line.trim())
+            }
+        }
+        return Humanizer.plain(summary.toString(), 400) to cleanAnswer(answer.toString())
+    }
+
+    private fun cleanAnswer(raw: String): String {
+        val a = Humanizer.plain(raw, 1500).trim().trim('「', '」', '"')
+        return if (a.isBlank() || a == "なし" || a == "なし。" || a.equals("none", true) || a.equals("n/a", true)) "" else a
     }
 
     private fun revisePlan(step: Int, call: ToolCall): String {
@@ -659,9 +775,10 @@ object AgentController {
     }
 
     private fun firstPrompt(goal: String, screen: String) =
-        "Goal: $goal\n\nCurrent screen:\n$screen\n\nWrite \"考え: ...\" and call one tool to make progress."
+        threadContext + "Goal: $goal\n\nCurrent screen:\n$screen\n\nWrite \"考え: ...\" and call one tool to make progress."
 
     private fun recapPrompt(goal: String, log: List<String>, screen: String) = buildString {
+        append(threadContext)
         append("Goal: ").append(goal).append("\n\nActions so far:\n")
         log.takeLast(12).forEachIndexed { i, s -> append(i + 1).append(". ").append(s).append('\n') }
         append("\nCurrent screen:\n").append(screen)
@@ -713,6 +830,7 @@ object AgentController {
         phase: AgentPhase,
         error: AgentError? = null,
         runId: String? = null,
+        answer: String = "",
     ) {
         if (!::record.isInitialized) return
         val id = runId ?: record.id
@@ -721,14 +839,22 @@ object AgentController {
         RunWakeLock.release()
         removeCursor()
         noticeJob?.cancel()
-        record = record.copy(endedAt = System.currentTimeMillis(), status = status, summary = message)
+        record = record.copy(endedAt = System.currentTimeMillis(), status = status, summary = message, answer = answer)
         app.history.upsert(record)
         _state.update {
             it.copy(
-                phase = phase, message = message, confirmText = null, error = error,
+                phase = phase, message = message, confirmText = null, error = error, answer = answer,
                 action = if (phase == AgentPhase.FINISHED) ActionDisplay(ActionKind.FINISH, "完了しました") else null,
                 planIndex = if (phase == AgentPhase.FINISHED) it.plan.size else it.planIndex,
             )
+        }
+        if (returnToApp) {
+            val headline = when (phase) {
+                AgentPhase.FINISHED -> "完了"
+                AgentPhase.FAILED -> "エラー"
+                else -> "停止しました"
+            }
+            ReturnToApp.bring(app, id, record.thread, record.title, headline, answer.ifBlank { message })
         }
     }
 }

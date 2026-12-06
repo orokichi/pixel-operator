@@ -72,7 +72,10 @@ object AgentTools {
         ),
         DeclaredTool(
             "finish", "End the task. Call as soon as the goal is achieved and visible on screen, or when it cannot be done.",
-            listOf(DeclaredTool.Param("summary", "string", "Short result for the user, in Japanese. Include any information the user asked for.")),
+            listOf(
+                DeclaredTool.Param("summary", "string", "What you did, one or two short friendly Japanese sentences."),
+                DeclaredTool.Param("answer", "string", "The information the user asked for, read from the screen, in Japanese (e.g. the forecast text). Empty string if the goal was only an action."),
+            ),
         ),
         DeclaredTool(
             "revise_plan", "Replace the approved plan when the screen shows something the plan did not expect. Does not touch the screen.",
@@ -101,7 +104,7 @@ How it works:
 
 Finishing (important):
 - After every action, compare the new screen with the goal.
-- As soon as the goal is achieved and you can see it on screen, call finish with a short Japanese summary of the result (include what the user asked to find out). Do not keep exploring after success.
+- As soon as the goal is achieved and you can see it on screen, call finish with a short Japanese summary of what you did, and in answer the information the user asked to find out, copied from the screen (e.g. the weather forecast, the times, the numbers). Do not keep exploring after success.
 - If the goal is clearly impossible, call finish and explain why.
 """.trimIndent()
 
@@ -133,6 +136,15 @@ Use 2 to 8 steps. Each step is one short sentence about what to do on screen, e.
     const val TITLE_PROMPT = """
 Give a short Japanese name for this phone task, at most 16 characters, like "Wi-Fi をオフにする" or "明日の天気を調べる".
 Reply with the name only.
+"""
+
+    const val ANSWER_PROMPT = """
+You write the final reply to the user after an agent finished a task on their Android phone.
+You get the user's request, the actions the agent took, and the current screen.
+Reply in friendly, natural Japanese, in exactly this format and nothing else:
+まとめ: <one or two short sentences about what was done>
+回答: <the information the user asked for, read from the screen, e.g. the forecast or the times. Write なし if the user only asked for an action>
+Use only facts from the screen or the actions. Never invent information. No JSON, no code, no element numbers.
 """
 
     const val CHECK_PROMPT = """

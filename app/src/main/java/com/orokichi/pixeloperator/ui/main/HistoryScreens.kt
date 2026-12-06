@@ -141,7 +141,7 @@ fun RunListItem(run: RunRecord, index: Int, count: Int, onClick: () -> Unit) {
     }
 }
 
-private fun dayLabel(time: Long): String {
+internal fun dayLabel(time: Long): String {
     val now = Calendar.getInstance()
     val c = Calendar.getInstance().apply { timeInMillis = time }
     val sameYear = now.get(Calendar.YEAR) == c.get(Calendar.YEAR)

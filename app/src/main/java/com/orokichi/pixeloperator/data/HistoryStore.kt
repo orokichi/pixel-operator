@@ -41,7 +41,13 @@ data class RunRecord(
     val steps: List<StepRecord> = emptyList(),
     val title: String = "",
     val plan: List<String> = emptyList(),
-)
+    /** Final user-facing answer (information the user asked for), separate from [summary]. */
+    val answer: String = "",
+    /** Chat the run belongs to; empty for runs written before v1.3.0 (each is its own chat). */
+    val threadId: String = "",
+) {
+    val thread: String get() = threadId.ifBlank { id }
+}
 
 class HistoryStore(context: Context) {
     private val file = File(context.filesDir, "history.json")
@@ -64,6 +70,11 @@ class HistoryStore(context: Context) {
 
     fun delete(id: String) {
         _runs.value = _runs.value.filterNot { it.id == id }
+        persist()
+    }
+
+    fun deleteThread(thread: String) {
+        _runs.value = _runs.value.filterNot { it.thread == thread }
         persist()
     }
 
@@ -101,6 +112,7 @@ class HistoryStore(context: Context) {
                 put("endedAt", r.endedAt ?: 0L); put("status", r.status.name); put("summary", r.summary)
                 put("model", r.model); put("backend", r.backend); put("title", r.title)
                 put("plan", JSONArray(r.plan))
+                put("answer", r.answer); put("thread", r.threadId)
                 put("steps", JSONArray().apply {
                     r.steps.forEach { s ->
                         put(JSONObject().apply {
@@ -138,6 +150,8 @@ class HistoryStore(context: Context) {
             steps = steps,
             title = o.optString("title"),
             plan = o.optJSONArray("plan")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
+            answer = o.optString("answer"),
+            threadId = o.optString("thread"),
         )
     }
 

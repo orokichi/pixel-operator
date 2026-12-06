@@ -41,6 +41,7 @@ object Humanizer {
     val thinking = ActionDisplay(ActionKind.THINK, "次の操作を考え中")
     val checking = ActionDisplay(ActionKind.CHECK, "目標を達成できたか確認中")
     val loading = ActionDisplay(ActionKind.INFO, "モデルを準備中")
+    val answering = ActionDisplay(ActionKind.FINISH, "回答をまとめています")
 
     fun describe(name: String, args: Map<String, Any?>, snapshot: ScreenSnapshot): ActionDisplay {
         val node = ToolExecutor.idArg(args, snapshot, preferEditable = name == "type_text" || name == "press_enter")?.let { snapshot.nodes[it] }

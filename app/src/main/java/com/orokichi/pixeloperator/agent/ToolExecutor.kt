@@ -18,6 +18,8 @@ data class ToolOutcome(
     val result: String,
     val finished: Boolean = false,
     val summary: String? = null,
+    /** finish only: the information the user asked for, if any. */
+    val answer: String? = null,
     /** Whether a fresh screen should be attached to the tool response. */
     val attachScreen: Boolean = true,
 )
@@ -62,7 +64,13 @@ class ToolExecutor(
             delay(s * 1000L)
             ToolOutcome("waited ${s}s")
         }
-        "finish" -> ToolOutcome("done", finished = true, summary = strArg(args, "summary").ifBlank { "完了しました。" }, attachScreen = false)
+        "finish" -> ToolOutcome(
+            "done", finished = true,
+            summary = strArg(args, "summary").ifBlank { strArg(args, "result") }.ifBlank { "完了しました。" },
+            answer = listOf("answer", "info", "information", "reply", "response", "content")
+                .firstNotNullOfOrNull { k -> strArg(args, k).takeIf { it.isNotBlank() } },
+            attachScreen = false,
+        )
         else -> ToolOutcome("error: unknown tool '$name'. Available: ${AgentTools.names.joinToString()}", attachScreen = false)
     }
 

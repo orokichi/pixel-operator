@@ -29,6 +29,10 @@ data class AppSettings(
     val keepAwake: Boolean = true,
     /** Show a virtual mouse cursor for taps, scrolls and other actions during a run. */
     val showCursor: Boolean = true,
+    /** Bring Pixel Operator back to the front with the result when a run ends. */
+    val returnToApp: Boolean = true,
+    /** Composer plan chip: ask Gemma for steps first and approve them before the run. */
+    val planMode: Boolean = false,
 ) {
     val model: ModelSpec get() = ModelSpec.byId(modelId)
 }
@@ -43,6 +47,8 @@ class SettingsRepository(private val context: Context) {
         val verifyEachStep = booleanPreferencesKey("verify_each_step")
         val keepAwake = booleanPreferencesKey("keep_awake")
         val showCursor = booleanPreferencesKey("show_cursor")
+        val returnToApp = booleanPreferencesKey("return_to_app")
+        val planMode = booleanPreferencesKey("plan_mode")
     }
 
     val flow: Flow<AppSettings> = context.dataStore.data.map { read(it) }
@@ -65,6 +71,8 @@ class SettingsRepository(private val context: Context) {
         verifyEachStep = p[Keys.verifyEachStep] ?: true,
         keepAwake = p[Keys.keepAwake] ?: true,
         showCursor = p[Keys.showCursor] ?: true,
+        returnToApp = p[Keys.returnToApp] ?: true,
+        planMode = p[Keys.planMode] ?: false,
     )
 
     private fun write(p: MutablePreferences, s: AppSettings) {
@@ -76,5 +84,7 @@ class SettingsRepository(private val context: Context) {
         p[Keys.verifyEachStep] = s.verifyEachStep
         p[Keys.keepAwake] = s.keepAwake
         p[Keys.showCursor] = s.showCursor
+        p[Keys.returnToApp] = s.returnToApp
+        p[Keys.planMode] = s.planMode
     }
 }

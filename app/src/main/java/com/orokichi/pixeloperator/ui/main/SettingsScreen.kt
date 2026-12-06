@@ -18,6 +18,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material.icons.rounded.Accessibility
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -86,7 +90,7 @@ import com.orokichi.pixeloperator.ui.components.rememberHaptics
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(onRestartSetup: () -> Unit) {
+fun SettingsScreen(onRestartSetup: () -> Unit, onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     val app = context.applicationContext as PixelOperatorApp
     val settings by app.settings.flow.collectAsState(initial = AppSettings())
@@ -115,6 +119,13 @@ fun SettingsScreen(onRestartSetup: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text("設定") },
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "戻る")
+                        }
+                    }
+                },
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -197,25 +208,30 @@ fun SettingsScreen(onRestartSetup: () -> Unit) {
             SectionHeader("動作")
             Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                 SwitchItem(
-                    0, 4, Icons.Rounded.Shield, MaterialShapes.Gem, "危険な操作の前に確認",
+                    0, 5, Icons.Rounded.Shield, MaterialShapes.Gem, "危険な操作の前に確認",
                     "送信・購入・削除などの前に、通知の「許可 / 拒否」ボタンまたはアプリ内のダイアログで確認します。",
                     settings.confirmRisky,
                 ) { v -> update { it.copy(confirmRisky = v) } }
                 SwitchItem(
-                    1, 4, Icons.Rounded.TaskAlt, MaterialShapes.Sunny, "操作ごとに達成を確認",
+                    1, 5, Icons.Rounded.TaskAlt, MaterialShapes.Sunny, "操作ごとに達成を確認",
                     "各操作のあとに目標を達成できたかを Gemma に確かめ、達成していれば自動で終了します。オフにすると少し速くなります。",
                     settings.verifyEachStep,
                 ) { v -> update { it.copy(verifyEachStep = v) } }
                 SwitchItem(
-                    2, 4, Icons.Rounded.LightMode, MaterialShapes.Cookie9Sided, "操作中はスリープしない",
+                    2, 5, Icons.Rounded.LightMode, MaterialShapes.Cookie9Sided, "操作中はスリープしない",
                     "実行中は画面をつけたままにして、画面が消えたりロックされたりしないようにします。終了・停止すると元に戻ります。",
                     settings.keepAwake,
                 ) { v -> update { it.copy(keepAwake = v) } }
                 SwitchItem(
-                    3, 4, Icons.Rounded.Mouse, MaterialShapes.Pill, "操作中にカーソルを表示",
+                    3, 5, Icons.Rounded.Mouse, MaterialShapes.Pill, "操作中にカーソルを表示",
                     "タップやスクロールの位置を仮想マウスカーソルで画面に表示します。表示のみで操作には影響しません。",
                     settings.showCursor,
                 ) { v -> update { it.copy(showCursor = v) } }
+                SwitchItem(
+                    4, 5, Icons.AutoMirrored.Rounded.KeyboardReturn, MaterialShapes.Cookie6Sided, "終わったらアプリに戻る",
+                    "実行が終わる（完了・エラー・停止）と Pixel Operator に自動で戻り、結果と回答を表示します。チャット入力欄のチップでも切り替えられます。",
+                    settings.returnToApp,
+                ) { v -> update { it.copy(returnToApp = v) } }
             }
             Spacer(Modifier.height(12.dp))
             PrivacyNote()

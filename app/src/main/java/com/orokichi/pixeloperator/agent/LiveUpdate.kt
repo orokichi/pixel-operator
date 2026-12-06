@@ -57,7 +57,7 @@ object LiveUpdate {
             "ステップ ${(s.planIndex + 1).coerceAtMost(s.plan.size)}/${s.plan.size}"
         } else if (s.step > 0) "操作 ${s.step}" else null
 
-        val b = base(context, s.title)
+        val b = base(context, s.title, s.threadId)
             .setContentText(text.ifBlank { s.phase.label })
             .setSubText(sub)
             .setStyle(progressStyle(context, s, finished = false, error = err != null))
@@ -93,12 +93,13 @@ object LiveUpdate {
             failed -> (s.error?.message ?: s.message.trimEnd('。').ifBlank { "エラーが発生しました" }) + "。停止しました"
             else -> s.message.ifBlank { headline }
         }
-        val b = base(context, s.title)
-            .setContentText(body)
+        val body2 = if (done && s.answer.isNotBlank()) s.answer else body
+        val b = base(context, s.title, s.threadId)
+            .setContentText(body2)
             .setSubText(headline)
             .setStyle(
                 if (done) progressStyle(context, s, finished = true, error = false)
-                else NotificationCompat.BigTextStyle().bigText(body)
+                else NotificationCompat.BigTextStyle().bigText(body2)
             )
             .setOngoing(false)
             .setAutoCancel(true)
@@ -108,7 +109,7 @@ object LiveUpdate {
             .setTimeoutAfter(30 * 60 * 1000L)
         if (!done && s.goal.isNotBlank()) {
             b.addAction(R.drawable.ic_cursor, "再試行", retry(context, s))
-            b.addAction(R.drawable.ic_check, "開く", open(context, RC_OPEN))
+            b.addAction(R.drawable.ic_check, "開く", open(context, RC_OPEN, s.threadId))
         }
         return b.build()
     }
@@ -129,11 +130,11 @@ object LiveUpdate {
             .addAction(R.drawable.ic_close, "拒否", receiver(context, AgentActionReceiver.ACTION_DENY, RC_CONFIRM_DENY))
             .build()
 
-    private fun base(context: Context, title: String) =
+    private fun base(context: Context, title: String, thread: String) =
         NotificationCompat.Builder(context, PixelOperatorApp.CHANNEL_AGENT)
             .setSmallIcon(R.drawable.ic_cursor)
             .setContentTitle(title.ifBlank { "Pixel Operator" })
-            .setContentIntent(open(context))
+            .setContentIntent(open(context, 0, thread))
             .setShowWhen(true)
 
     private fun progressStyle(context: Context, s: AgentUiState, finished: Boolean, error: Boolean): NotificationCompat.ProgressStyle {
@@ -163,8 +164,11 @@ object LiveUpdate {
         return seg
     }
 
-    private fun open(context: Context, code: Int = 0): PendingIntent = PendingIntent.getActivity(
-        context, code, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+    /** Opens the app on the chat of [thread] (the result of the run) when given. */
+    fun open(context: Context, code: Int = 0, thread: String = ""): PendingIntent = PendingIntent.getActivity(
+        context, code,
+        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(MainActivity.EXTRA_OPEN_THREAD, thread),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
@@ -178,7 +182,7 @@ object LiveUpdate {
     /** 再試行: starts the agent service again with the same goal, title and plan. */
     private fun retry(context: Context, s: AgentUiState): PendingIntent = PendingIntent.getForegroundService(
         context, RC_RETRY,
-        AgentService.intent(context, AgentService.ACTION_RETRY, s.goal, s.title, s.plan),
+        AgentService.intent(context, AgentService.ACTION_RETRY, s.goal, s.title, s.plan, s.threadId),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 }

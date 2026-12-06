@@ -3,7 +3,9 @@
 package com.orokichi.pixeloperator
 
 import com.orokichi.pixeloperator.ui.theme.AppMotion
+import android.content.Intent
 import android.os.Bundle
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -36,6 +38,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleOpen(intent)
         val app = application as PixelOperatorApp
         setContent {
             PixelOperatorTheme {
@@ -71,5 +74,44 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOpen(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        visible = true
+    }
+
+    override fun onPause() {
+        visible = false
+        super.onPause()
+    }
+
+    /** A notification or the auto return asked to show a chat (the result of a run). */
+    private fun handleOpen(intent: Intent?) {
+        val thread = intent?.getStringExtra(EXTRA_OPEN_THREAD).orEmpty()
+        if (thread.isNotBlank()) {
+            openRequest.value = OpenRequest(thread, intent?.getStringExtra(EXTRA_OPEN_RUN).orEmpty())
+            intent?.removeExtra(EXTRA_OPEN_THREAD)
+        }
+    }
+
+    data class OpenRequest(val thread: String, val runId: String, val at: Long = System.currentTimeMillis())
+
+    companion object {
+        const val EXTRA_OPEN_THREAD = "open_thread"
+        const val EXTRA_OPEN_RUN = "open_run"
+
+        /** True while the activity is resumed (in front); used by the auto return. */
+        @Volatile var visible = false
+            private set
+
+        /** Chat to open, consumed by the main shell. */
+        val openRequest = MutableStateFlow<OpenRequest?>(null)
     }
 }
