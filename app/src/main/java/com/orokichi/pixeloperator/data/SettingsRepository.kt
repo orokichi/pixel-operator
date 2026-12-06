@@ -33,6 +33,8 @@ data class AppSettings(
     val returnToApp: Boolean = true,
     /** Composer plan chip: ask Gemma for steps first and approve them before the run. */
     val planMode: Boolean = false,
+    /** 高速化モード: bundled operation skills, shortcuts, slim screen reading, no per-step check. */
+    val speedMode: Boolean = false,
 ) {
     val model: ModelSpec get() = ModelSpec.byId(modelId)
 }
@@ -49,6 +51,7 @@ class SettingsRepository(private val context: Context) {
         val showCursor = booleanPreferencesKey("show_cursor")
         val returnToApp = booleanPreferencesKey("return_to_app")
         val planMode = booleanPreferencesKey("plan_mode")
+        val speedMode = booleanPreferencesKey("speed_mode")
     }
 
     val flow: Flow<AppSettings> = context.dataStore.data.map { read(it) }
@@ -73,6 +76,7 @@ class SettingsRepository(private val context: Context) {
         showCursor = p[Keys.showCursor] ?: true,
         returnToApp = p[Keys.returnToApp] ?: true,
         planMode = p[Keys.planMode] ?: false,
+        speedMode = p[Keys.speedMode] ?: false,
     )
 
     private fun write(p: MutablePreferences, s: AppSettings) {
@@ -86,5 +90,6 @@ class SettingsRepository(private val context: Context) {
         p[Keys.showCursor] = s.showCursor
         p[Keys.returnToApp] = s.returnToApp
         p[Keys.planMode] = s.planMode
+        p[Keys.speedMode] = s.speedMode
     }
 }

@@ -1,0 +1,448 @@
+{
+ "version": "1.0.0",
+ "format": "Agent Skills (SKILL.md with YAML front matter), one folder per skill",
+ "platform": "Android 16-17 (API 36-37), Google Pixel, Japanese UI",
+ "skills": [
+  {
+   "id": "system-navigation",
+   "file": "system-navigation/SKILL.md",
+   "keywords": [
+    "ホーム",
+    "戻る",
+    "通知",
+    "最近",
+    "アプリ一覧",
+    "スクリーンショット",
+    "画面",
+    "ロック"
+   ],
+   "packages": [
+    "com.google.android.apps.nexuslauncher",
+    "com.android.systemui"
+   ],
+   "shortcuts": [
+    "notifications",
+    "quick_settings",
+    "screenshot"
+   ]
+  },
+  {
+   "id": "quick-settings",
+   "file": "quick-settings/SKILL.md",
+   "keywords": [
+    "クイック設定",
+    "ライト",
+    "懐中電灯",
+    "フラッシュライト",
+    "ダークモード",
+    "機内モード",
+    "自動回転",
+    "画面回転",
+    "bluetooth",
+    "ブルートゥース",
+    "wi-fi",
+    "wifi",
+    "インターネット",
+    "おやすみ",
+    "サイレント",
+    "通知を非表示",
+    "テザリング",
+    "アクセスポイント",
+    "ホットスポット",
+    "画面録画",
+    "位置情報",
+    "バッテリーセーバー",
+    "省電力",
+    "モード"
+   ],
+   "packages": [
+    "com.android.systemui"
+   ],
+   "shortcuts": [
+    "quick_settings",
+    "flashlight",
+    "internet_panel",
+    "bluetooth",
+    "airplane",
+    "dark_mode",
+    "dnd",
+    "hotspot",
+    "battery_saver",
+    "location"
+   ]
+  },
+  {
+   "id": "settings",
+   "file": "settings/SKILL.md",
+   "keywords": [
+    "設定",
+    "wi-fi",
+    "wifi",
+    "bluetooth",
+    "ディスプレイ",
+    "明るさ",
+    "ダークモード",
+    "夜間モード",
+    "画面の明るさ",
+    "着信音",
+    "音量",
+    "マナー",
+    "バイブ",
+    "電池",
+    "バッテリー",
+    "位置情報",
+    "アプリ",
+    "通知",
+    "ストレージ",
+    "言語",
+    "日付",
+    "時刻",
+    "ユーザー補助",
+    "セキュリティ",
+    "プライバシー",
+    "端末情報",
+    "デバイス情報",
+    "開発者",
+    "壁紙",
+    "キーボード",
+    "データ使用量",
+    "モバイルデータ",
+    "nfc",
+    "おサイフ",
+    "既定のアプリ",
+    "テザリング",
+    "vpn",
+    "キャスト",
+    "画面消灯",
+    "スリープ"
+   ],
+   "packages": [
+    "com.android.settings"
+   ],
+   "shortcuts": [
+    "settings",
+    "wifi",
+    "bluetooth",
+    "display",
+    "dark_mode",
+    "night_light",
+    "sound",
+    "battery",
+    "location",
+    "apps",
+    "app_info",
+    "notifications_settings",
+    "storage",
+    "language",
+    "date_time",
+    "accessibility",
+    "security",
+    "privacy",
+    "about_phone",
+    "wallpaper",
+    "keyboard",
+    "data_usage",
+    "nfc",
+    "default_apps",
+    "developer"
+   ]
+  },
+  {
+   "id": "chrome",
+   "file": "chrome/SKILL.md",
+   "keywords": [
+    "chrome",
+    "クローム",
+    "ブラウザ",
+    "ウェブ",
+    "サイト",
+    "url",
+    "http",
+    "検索",
+    "調べ",
+    "天気",
+    "ニュース",
+    "ページ"
+   ],
+   "packages": [
+    "com.android.chrome"
+   ],
+   "shortcuts": [
+    "chrome_search",
+    "open_url",
+    "web_search"
+   ]
+  },
+  {
+   "id": "google-search",
+   "file": "google-search/SKILL.md",
+   "keywords": [
+    "google",
+    "グーグル",
+    "検索",
+    "調べ",
+    "天気",
+    "予報",
+    "何時",
+    "いつ",
+    "いくら",
+    "意味",
+    "とは",
+    "ニュース",
+    "為替",
+    "計算"
+   ],
+   "packages": [
+    "com.google.android.googlequicksearchbox"
+   ],
+   "shortcuts": [
+    "web_search",
+    "chrome_search"
+   ]
+  },
+  {
+   "id": "gmail",
+   "file": "gmail/SKILL.md",
+   "keywords": [
+    "gmail",
+    "メール",
+    "受信",
+    "送信",
+    "返信",
+    "未読",
+    "件名",
+    "宛先",
+    "mail"
+   ],
+   "packages": [
+    "com.google.android.gm"
+   ],
+   "shortcuts": [
+    "email"
+   ]
+  },
+  {
+   "id": "maps",
+   "file": "maps/SKILL.md",
+   "keywords": [
+    "マップ",
+    "地図",
+    "maps",
+    "map",
+    "経路",
+    "道順",
+    "ナビ",
+    "行き方",
+    "近く",
+    "周辺",
+    "駅",
+    "カフェ",
+    "コンビニ",
+    "レストラン",
+    "場所",
+    "住所",
+    "何分"
+   ],
+   "packages": [
+    "com.google.android.apps.maps"
+   ],
+   "shortcuts": [
+    "maps_search",
+    "navigate"
+   ]
+  },
+  {
+   "id": "youtube",
+   "file": "youtube/SKILL.md",
+   "keywords": [
+    "youtube",
+    "ユーチューブ",
+    "動画",
+    "再生",
+    "音楽",
+    "mv",
+    "チャンネル",
+    "ショート"
+   ],
+   "packages": [
+    "com.google.android.youtube"
+   ],
+   "shortcuts": [
+    "youtube_search"
+   ]
+  },
+  {
+   "id": "messages",
+   "file": "messages/SKILL.md",
+   "keywords": [
+    "メッセージ",
+    "sms",
+    "ショートメール",
+    "sns",
+    "テキスト",
+    "rcs",
+    "送って",
+    "返信"
+   ],
+   "packages": [
+    "com.google.android.apps.messaging"
+   ],
+   "shortcuts": [
+    "sms"
+   ]
+  },
+  {
+   "id": "phone",
+   "file": "phone/SKILL.md",
+   "keywords": [
+    "電話",
+    "発信",
+    "かけて",
+    "ダイヤル",
+    "着信",
+    "履歴",
+    "連絡先",
+    "電話番号",
+    "通話",
+    "留守"
+   ],
+   "packages": [
+    "com.google.android.dialer",
+    "com.google.android.contacts"
+   ],
+   "shortcuts": [
+    "dial",
+    "contacts"
+   ]
+  },
+  {
+   "id": "camera",
+   "file": "camera/SKILL.md",
+   "keywords": [
+    "カメラ",
+    "写真を撮",
+    "撮影",
+    "動画を撮",
+    "録画",
+    "セルフィー",
+    "自撮り",
+    "シャッター"
+   ],
+   "packages": [
+    "com.google.android.GoogleCamera"
+   ],
+   "shortcuts": [
+    "camera",
+    "video_camera"
+   ]
+  },
+  {
+   "id": "clock",
+   "file": "clock/SKILL.md",
+   "keywords": [
+    "アラーム",
+    "目覚まし",
+    "起こして",
+    "タイマー",
+    "分後",
+    "秒",
+    "ストップウォッチ",
+    "時計",
+    "時",
+    "おやすみ時間"
+   ],
+   "packages": [
+    "com.google.android.deskclock"
+   ],
+   "shortcuts": [
+    "alarm",
+    "timer",
+    "show_alarms",
+    "show_timers"
+   ]
+  },
+  {
+   "id": "calendar",
+   "file": "calendar/SKILL.md",
+   "keywords": [
+    "カレンダー",
+    "予定",
+    "スケジュール",
+    "今日",
+    "明日",
+    "会議",
+    "イベント",
+    "登録",
+    "追加"
+   ],
+   "packages": [
+    "com.google.android.calendar"
+   ],
+   "shortcuts": [
+    "calendar",
+    "calendar_add"
+   ]
+  },
+  {
+   "id": "play-store",
+   "file": "play-store/SKILL.md",
+   "keywords": [
+    "play",
+    "プレイストア",
+    "ストア",
+    "インストール",
+    "アプリを入れ",
+    "ダウンロード",
+    "アップデート",
+    "更新"
+   ],
+   "packages": [
+    "com.android.vending"
+   ],
+   "shortcuts": [
+    "play_search",
+    "play_app"
+   ]
+  },
+  {
+   "id": "files",
+   "file": "files/SKILL.md",
+   "keywords": [
+    "ファイル",
+    "files",
+    "ダウンロード",
+    "pdf",
+    "フォルダ",
+    "保存した",
+    "容量",
+    "削除",
+    "ストレージ"
+   ],
+   "packages": [
+    "com.google.android.apps.nbu.files"
+   ],
+   "shortcuts": [
+    "downloads",
+    "storage"
+   ]
+  },
+  {
+   "id": "photos",
+   "file": "photos/SKILL.md",
+   "keywords": [
+    "フォト",
+    "写真",
+    "画像",
+    "アルバム",
+    "ギャラリー",
+    "スクショ",
+    "スクリーンショット",
+    "撮った"
+   ],
+   "packages": [
+    "com.google.android.apps.photos"
+   ],
+   "shortcuts": []
+  }
+ ]
+}

@@ -33,6 +33,8 @@ class ToolExecutor(
     private val context: Context,
     private val confirmRisky: Boolean,
     private val showCursor: Boolean = true,
+    /** 高速化モード: slim screen dumps, idle detection instead of fixed waits, launch_shortcut. */
+    private val fast: Boolean = false,
     private val gate: RiskGate,
 ) {
     var snapshot: ScreenSnapshot = ScreenSnapshot.EMPTY
@@ -42,10 +44,14 @@ class ToolExecutor(
         get() = OperatorAccessibilityService.instance
             ?: throw IllegalStateException("ユーザー補助サービスが無効です。設定で Pixel Operator を有効にしてください。")
 
-    fun refresh(): ScreenSnapshot {
-        snapshot = ScreenReader.capture(service)
+    /** Reads the screen again; [full] forces the complete dump even in 高速化モード (for final answers). */
+    fun refresh(full: Boolean = false): ScreenSnapshot {
+        snapshot = ScreenReader.capture(service, slim = fast && !full)
         return snapshot
     }
+
+    /** Context for starting activities: the accessibility service may start them from the background. */
+    private val starter: Context get() = OperatorAccessibilityService.instance ?: context
 
     suspend fun execute(name: String, args: Map<String, Any?>): ToolOutcome = when (name) {
         "read_screen" -> ToolOutcome("ok")
@@ -59,6 +65,11 @@ class ToolExecutor(
         "recents" -> global(AccessibilityService.GLOBAL_ACTION_RECENTS, "履歴")
         "open_notifications" -> global(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, "通知")
         "open_app" -> openApp(strArg(args, "name"))
+        "launch_shortcut" -> launchShortcut(
+            listOf("name", "id", "shortcut", "target").firstNotNullOfOrNull { k -> strArg(args, k).takeIf { it.isNotBlank() } }.orEmpty(),
+            listOf("value", "arg", "query", "text", "time", "number", "to", "destination")
+                .firstNotNullOfOrNull { k -> strArg(args, k).takeIf { it.isNotBlank() } }.orEmpty(),
+        )
         "wait" -> {
             val s = (args["seconds"]?.let { toInt(it) } ?: 2).coerceIn(1, 10)
             delay(s * 1000L)
@@ -387,12 +398,37 @@ class ToolExecutor(
         val intent = pm.getLaunchIntentForPackage(match.second)
             ?: return ToolOutcome("error: ${match.first} cannot be launched")
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        context.startActivity(intent)
-        settle(1500)
+        starter.startActivity(intent)
+        settle(1500, quiet = 350)
         return ToolOutcome("ok: opened ${match.first}")
     }
 
-    private suspend fun settle(ms: Long = 900) = delay(ms)
+    /** Allowlisted direct jump from the bundled skill pack (高速化モード). */
+    private suspend fun launchShortcut(name: String, value: String): ToolOutcome {
+        val pack = SkillPack.get(context)
+        val sc = pack.shortcut(name)
+            ?: return ToolOutcome(
+                "error: unknown shortcut '$name'. Known: ${pack.shortcuts.joinToString(", ") { it.id }}. Or use open_app.",
+                attachScreen = false,
+            )
+        if (confirmRisky && sc.risky) {
+            val ok = gate.approve("「${sc.label}」${if (value.isNotBlank()) "（$value）" else ""}を開きます。続けますか？")
+            if (!ok) return ToolOutcome("The user declined this action. Do not retry it; choose another way or call finish.")
+        }
+        if (showCursor) service.cursor.globalHint()
+        val result = ShortcutLauncher.launch(starter, sc, value)
+        Log.d(TAG, "launch_shortcut ${sc.id} -> ${result.take(60)}")
+        if (result.startsWith("ok")) settle(1200, quiet = 350)
+        return ToolOutcome(result)
+    }
+
+    /**
+     * Waits for the screen to settle after an action. Normal mode: a fixed [ms]. 高速化モード: until
+     * the accessibility events go quiet for [quiet] ms, capped at [ms].
+     */
+    private suspend fun settle(ms: Long = 900, quiet: Long = 250) {
+        if (fast) service.awaitIdle(quiet, ms) else delay(ms)
+    }
 
     /** Moves the virtual cursor to the element's center and shows a click ripple (visual only). */
     private suspend fun cursorClick(n: AccessibilityNodeInfo?, fallback: Rect?, long: Boolean) {
@@ -486,7 +522,7 @@ class ToolExecutor(
 
 object RiskPolicy {
     private val risky = Regex(
-        "(送信|送る|購入|買う|支払|決済|注文|削除|消去|ゴミ箱|アンインストール|投稿|ポスト|送金|振込|振り込|確定|課金|" +
+        "(送信|送る|発信|購入|買う|支払|決済|注文|削除|消去|ゴミ箱|アンインストール|投稿|ポスト|送金|振込|振り込|確定|課金|" +
             "\\bsend\\b|\\bbuy\\b|purchase|\\bpay\\b|checkout|place order|\\border\\b|delete|remove|trash|uninstall|" +
             "\\bpost\\b|tweet|transfer|subscribe|confirm purchase)",
         RegexOption.IGNORE_CASE,

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Lock
@@ -207,6 +208,8 @@ fun ChatScreen(
                     onPlanMode = { v -> scope.launch { app.settings.update { it.copy(planMode = v) } } },
                     returnToApp = s.returnToApp,
                     onReturnToApp = { v -> scope.launch { app.settings.update { it.copy(returnToApp = v) } } },
+                    speedMode = s.speedMode,
+                    onSpeedMode = { v -> scope.launch { app.settings.update { it.copy(speedMode = v) } } },
                     running = agent.active,
                     canSend = ready && !busy && goal.isNotBlank(),
                     composeRequest = composeRequest,
@@ -256,6 +259,10 @@ fun ChatScreen(
                                 },
                                 onRevise = { feedback -> AgentController.proposePlan(context, planState.goal, feedback, scope, thread) },
                                 onCancel = { AgentController.cancelPlan() },
+                                onRunWithoutPlan = {
+                                    val p = AgentController.takePlan()
+                                    if (p.goal.isNotBlank()) AgentService.start(context, p.goal, thread = p.threadId.ifBlank { thread })
+                                },
                             )
                         }
                     }
@@ -392,6 +399,8 @@ private fun Composer(
     onPlanMode: (Boolean) -> Unit,
     returnToApp: Boolean,
     onReturnToApp: (Boolean) -> Unit,
+    speedMode: Boolean,
+    onSpeedMode: (Boolean) -> Unit,
     running: Boolean,
     canSend: Boolean,
     composeRequest: Int,
@@ -436,6 +445,12 @@ private fun Composer(
                         onClick = { haptics.toggle(!planMode); onPlanMode(!planMode) },
                         label = { Text("プラン") },
                         leadingIcon = { Icon(Icons.Rounded.Checklist, null, modifier = Modifier.size(FilterChipDefaults.IconSize)) },
+                    )
+                    FilterChip(
+                        selected = speedMode,
+                        onClick = { haptics.toggle(!speedMode); onSpeedMode(!speedMode) },
+                        label = { Text("高速化") },
+                        leadingIcon = { Icon(Icons.Rounded.Bolt, null, modifier = Modifier.size(FilterChipDefaults.IconSize)) },
                     )
                     FilterChip(
                         selected = returnToApp,
@@ -483,7 +498,11 @@ private fun Composer(
         }
     }
     Text(
-        if (planMode) "Gemma が先に手順を提案し、承諾してから操作します" else "すべて端末内で処理されます",
+        when {
+            planMode -> "Gemma が先に手順を提案し、承諾してから操作します"
+            speedMode -> "高速化モード: 内蔵スキルの近道で速く操作します"
+            else -> "すべて端末内で処理されます"
+        },
         style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp, start = 8.dp, end = 8.dp),
     )

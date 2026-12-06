@@ -86,8 +86,21 @@ object AgentTools {
         ),
     )
 
-    val names: Set<String> = all.map { it.name }.toSet()
-    fun paramNames(tool: String): List<String> = all.firstOrNull { it.name == tool }?.params?.map { it.name } ?: emptyList()
+    /** 高速化モード only: allowlisted direct jumps from the bundled skill pack (assets/skills/shortcuts.json). */
+    val launchShortcut = DeclaredTool(
+        "launch_shortcut",
+        "Jump straight to a screen or do a simple action without tapping through menus (open a Settings page, set an alarm or timer, search the web, YouTube or Maps, start navigation, turn the flashlight on/off). Use the shortcut names listed under 近道.",
+        listOf(
+            DeclaredTool.Param("name", "string", "Shortcut name from the 近道 list, e.g. alarm, timer, wifi, web_search, youtube_search"),
+            DeclaredTool.Param("value", "string", "Value for the shortcut (time, search words, place, number, on/off). Empty string if none."),
+        ),
+    )
+
+    /** Tools for a run: 高速化モード adds launch_shortcut. */
+    fun tools(fast: Boolean): List<DeclaredTool> = if (fast) all + launchShortcut else all
+
+    val names: Set<String> = (all + launchShortcut).map { it.name }.toSet()
+    fun paramNames(tool: String): List<String> = (all + launchShortcut).firstOrNull { it.name == tool }?.params?.map { it.name } ?: emptyList()
 
     private val BASE_PROMPT = """
 You are Pixel Operator, an agent running fully offline on the user's Google Pixel phone. You operate the phone by calling tools to achieve the user's goal.
@@ -108,12 +121,24 @@ Finishing (important):
 - If the goal is clearly impossible, call finish and explain why.
 """.trimIndent()
 
+    /** 高速化モード: shorter instructions and a terse reply format. */
+    private val FAST_PROMPT = """
+You are Pixel Operator, operating the user's Google Pixel phone fully offline with tools. Speed matters.
+- Each turn: write "考え:" and at most 15 Japanese characters, then call ONE tool. Nothing else.
+- Prefer launch_shortcut with a name from 近道 to jump straight to a screen or finish an action in one step. Otherwise open_app.
+- The screen lists numbered elements like [12] Button "送信" {tap}. Use numbers from the latest screen only.
+- To search or submit: call type_text and then press_enter in the same reply.
+- When the goal is done and visible, or a shortcut already did it, call finish(summary, answer) at once. answer = the information the user asked for, copied from the screen, else empty.
+- Everything stays on this device. Use only what the user gave or the screen shows; never invent.
+""".trimIndent()
+
     val SYSTEM_PROMPT: String get() = systemPrompt(emptyList())
 
-    fun systemPrompt(plan: List<String>): String {
-        if (plan.isEmpty()) return BASE_PROMPT
+    fun systemPrompt(plan: List<String>, fast: Boolean = false): String {
+        val base = if (fast) FAST_PROMPT else BASE_PROMPT
+        if (plan.isEmpty()) return base
         return buildString {
-            append(BASE_PROMPT).append("\n\nApproved plan (follow it as your method):\n")
+            append(base).append("\n\nApproved plan (follow it as your method):\n")
             plan.forEachIndexed { i, s -> append(i + 1).append(". ").append(s).append('\n') }
             append(
                 "\nStart each thought with the step you are on, e.g. \"考え: ステップ2: 検索欄が見えるので入力する\". " +
@@ -123,14 +148,32 @@ Finishing (important):
         }
     }
 
+    /**
+     * Plan generation (fresh conversation without tools). Short Japanese instructions with one
+     * example, because Gemma 4 E2B copies an example far more reliably than it follows rules.
+     */
     const val PLAN_PROMPT = """
-You plan tasks for an agent that operates an Android phone (Google Pixel) by tapping, typing, scrolling and opening apps.
-Write a short plan in Japanese for the user's goal. Use exactly this format and nothing else:
-タイトル: <task name, at most 16 characters>
-1. <step>
-2. <step>
-...
-Use 2 to 8 steps. Each step is one short sentence about what to do on screen, e.g. "設定アプリを開く".
+あなたは Android スマホ（Google Pixel）を操作するエージェントの手順を考えます。
+ユーザーの目標を、画面で行う短い手順に分けてください。
+次の形式だけで書いてください。前置き、説明、JSON、記号の飾りは書かないでください。
+タイトル: 16文字以内の名前
+1. 手順
+2. 手順
+3. 手順
+手順は3から6個。1つの手順は短い1文にします。
+
+例
+目標: Wi-Fiをオフにして
+タイトル: Wi-Fiをオフにする
+1. 設定アプリを開く
+2. 「ネットワークとインターネット」をタップ
+3. 「インターネット」をタップ
+4. Wi-Fiのスイッチをオフにする
+"""
+
+    /** Second, simpler attempt when the first plan could not be read. */
+    const val PLAN_RETRY_PROMPT = """
+スマホで目標を達成する手順を、番号付きで3から5行だけ書いてください。ほかには何も書かないでください。
 """
 
     const val TITLE_PROMPT = """

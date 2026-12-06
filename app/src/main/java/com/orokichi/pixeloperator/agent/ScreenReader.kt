@@ -35,7 +35,17 @@ object ScreenReader {
     private const val MAX_CHARS = 5_000
     private const val MAX_LABEL = 60
 
-    fun capture(service: OperatorAccessibilityService): ScreenSnapshot {
+    /** Slim dump for 高速化モード: fewer nodes, shorter labels, no indentation, few plain texts. */
+    private const val SLIM_NODES = 60
+    private const val SLIM_CHARS = 2_400
+    private const val SLIM_LABEL = 36
+    private const val SLIM_TEXTS = 18
+
+    fun capture(service: OperatorAccessibilityService, slim: Boolean = false): ScreenSnapshot {
+        val maxNodes = if (slim) SLIM_NODES else MAX_NODES
+        val maxChars = if (slim) SLIM_CHARS else MAX_CHARS
+        val maxLabel = if (slim) SLIM_LABEL else MAX_LABEL
+        var plainTexts = 0
         val root = service.appRoot() ?: return ScreenSnapshot.EMPTY
         val pkg = root.packageName?.toString() ?: "?"
         val nodes = LinkedHashMap<Int, ScreenNode>()
@@ -44,7 +54,7 @@ object ScreenReader {
         var nextId = 1
 
         fun visit(n: AccessibilityNodeInfo, depth: Int) {
-            if (nodes.size >= MAX_NODES || lines.length >= MAX_CHARS) return
+            if (nodes.size >= maxNodes || lines.length >= maxChars) return
             if (!n.isVisibleToUser) return
             val password = n.isPassword
             // An empty field may report its hint as text; show it as a hint instead.
@@ -55,7 +65,9 @@ object ScreenReader {
             val interactive = n.isClickable || n.isLongClickable || n.isEditable || n.isScrollable || n.isCheckable
             val hasContent = text.isNotEmpty() || desc.isNotEmpty()
 
-            if (interactive || hasContent) {
+            // Slim: every interactive element, but only a few plain texts (still enough to read an answer).
+            val listed = interactive || (hasContent && (!slim || plainTexts++ < SLIM_TEXTS))
+            if (listed) {
                 val id = nextId++
                 val r = Rect().also { n.getBoundsInScreen(it) }
                 val label = when {
@@ -63,7 +75,7 @@ object ScreenReader {
                     desc.isNotEmpty() -> desc
                     hint.isNotEmpty() -> "hint:$hint"
                     else -> ""
-                }.replace('\n', ' ').take(MAX_LABEL)
+                }.replace('\n', ' ').take(maxLabel)
                 nodes[id] = ScreenNode(id, n, r, label, password, n.isEditable, n.viewIdResourceName, n.className?.toString().orEmpty())
 
                 val flags = buildList {
@@ -76,7 +88,7 @@ object ScreenReader {
                     if (!n.isEnabled) add("disabled")
                     if (n.isSelected) add("selected")
                 }
-                lines.append("  ".repeat(depth.coerceAtMost(6)))
+                if (!slim) lines.append("  ".repeat(depth.coerceAtMost(6)))
                     .append('[').append(id).append("] ")
                     .append(typeOf(n))
                 if (label.isNotEmpty()) lines.append(" \"").append(label).append('"')
@@ -84,7 +96,7 @@ object ScreenReader {
                 if (n.isEditable && hint.isNotEmpty() && !label.startsWith("hint:")) {
                     lines.append(" (hint: ").append(hint.take(30)).append(')')
                 }
-                if (desc.isNotEmpty() && text.isNotEmpty() && desc != text) {
+                if (!slim && desc.isNotEmpty() && text.isNotEmpty() && desc != text) {
                     lines.append(" (").append(desc.take(40)).append(')')
                 }
                 if (flags.isNotEmpty()) lines.append(" {").append(flags.joinToString(",")).append('}')
@@ -92,12 +104,12 @@ object ScreenReader {
             }
             for (i in 0 until n.childCount) {
                 val c = n.getChild(i) ?: continue
-                visit(c, depth + if (interactive || hasContent) 1 else 0)
+                visit(c, depth + if (listed) 1 else 0)
             }
         }
 
         visit(root, 0)
-        if (nodes.size >= MAX_NODES || lines.length >= MAX_CHARS) {
+        if (nodes.size >= maxNodes || lines.length >= maxChars) {
             lines.append("(画面の一部のみ表示。必要なら scroll してください)\n")
         }
         return ScreenSnapshot(pkg, lines.toString(), nodes)

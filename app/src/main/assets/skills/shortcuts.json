@@ -1,0 +1,650 @@
+{
+ "version": "1.0.0",
+ "shortcuts": [
+  {
+   "id": "settings",
+   "label": "設定を開く",
+   "keywords": [
+    "設定"
+   ],
+   "action": "android.settings.SETTINGS"
+  },
+  {
+   "id": "wifi",
+   "label": "Wi-Fi の設定",
+   "keywords": [
+    "wi-fi",
+    "wifi",
+    "ワイファイ",
+    "無線lan"
+   ],
+   "action": "android.settings.WIFI_SETTINGS"
+  },
+  {
+   "id": "internet_panel",
+   "label": "インターネットのパネル",
+   "keywords": [
+    "wi-fi",
+    "wifi",
+    "インターネット",
+    "モバイルデータ"
+   ],
+   "action": "android.settings.panel.action.INTERNET_CONNECTIVITY",
+   "fallback": "android.settings.WIFI_SETTINGS"
+  },
+  {
+   "id": "bluetooth",
+   "label": "Bluetooth の設定",
+   "keywords": [
+    "bluetooth",
+    "ブルートゥース",
+    "イヤホン",
+    "ペア"
+   ],
+   "action": "android.settings.BLUETOOTH_SETTINGS"
+  },
+  {
+   "id": "display",
+   "label": "ディスプレイの設定",
+   "keywords": [
+    "ディスプレイ",
+    "明るさ",
+    "画面消灯",
+    "スリープ",
+    "文字の大きさ",
+    "フォント"
+   ],
+   "action": "android.settings.DISPLAY_SETTINGS"
+  },
+  {
+   "id": "dark_mode",
+   "label": "ダークモードの設定",
+   "keywords": [
+    "ダークモード",
+    "ダークテーマ",
+    "ダーク"
+   ],
+   "action": "android.settings.DARK_THEME_SETTINGS",
+   "fallback": "android.settings.DISPLAY_SETTINGS"
+  },
+  {
+   "id": "night_light",
+   "label": "夜間モードの設定",
+   "keywords": [
+    "夜間モード",
+    "ナイトライト",
+    "ブルーライト"
+   ],
+   "action": "android.settings.NIGHT_DISPLAY_SETTINGS",
+   "fallback": "android.settings.DISPLAY_SETTINGS"
+  },
+  {
+   "id": "sound",
+   "label": "着信音とバイブレーションの設定",
+   "keywords": [
+    "着信音",
+    "音量",
+    "マナー",
+    "バイブ",
+    "サウンド",
+    "通知音"
+   ],
+   "action": "android.settings.SOUND_SETTINGS"
+  },
+  {
+   "id": "volume_panel",
+   "label": "音量パネル",
+   "keywords": [
+    "音量"
+   ],
+   "action": "android.settings.panel.action.VOLUME",
+   "fallback": "android.settings.SOUND_SETTINGS"
+  },
+  {
+   "id": "media_volume",
+   "label": "メディアの音量を変更",
+   "keywords": [
+    "音量",
+    "ボリューム",
+    "音を大きく",
+    "音を小さく",
+    "ミュート"
+   ],
+   "special": "media_volume",
+   "arg": "0-100 の数字"
+  },
+  {
+   "id": "battery",
+   "label": "電池の設定",
+   "keywords": [
+    "電池",
+    "バッテリー",
+    "残量",
+    "充電"
+   ],
+   "action": "android.intent.action.POWER_USAGE_SUMMARY",
+   "fallback": "android.settings.SETTINGS"
+  },
+  {
+   "id": "battery_saver",
+   "label": "バッテリー セーバーの設定",
+   "keywords": [
+    "バッテリーセーバー",
+    "省電力",
+    "節電"
+   ],
+   "action": "android.settings.BATTERY_SAVER_SETTINGS"
+  },
+  {
+   "id": "location",
+   "label": "位置情報の設定",
+   "keywords": [
+    "位置情報",
+    "gps",
+    "現在地"
+   ],
+   "action": "android.settings.LOCATION_SOURCE_SETTINGS"
+  },
+  {
+   "id": "airplane",
+   "label": "機内モードの設定",
+   "keywords": [
+    "機内モード",
+    "フライトモード"
+   ],
+   "action": "android.settings.AIRPLANE_MODE_SETTINGS"
+  },
+  {
+   "id": "nfc",
+   "label": "NFC の設定",
+   "keywords": [
+    "nfc",
+    "おサイフ",
+    "タッチ決済"
+   ],
+   "action": "android.settings.NFC_SETTINGS",
+   "fallback": "android.settings.WIRELESS_SETTINGS"
+  },
+  {
+   "id": "apps",
+   "label": "アプリの一覧",
+   "keywords": [
+    "アプリ一覧",
+    "アプリの設定",
+    "アンインストール"
+   ],
+   "action": "android.settings.MANAGE_APPLICATIONS_SETTINGS",
+   "fallback": "android.settings.APPLICATION_SETTINGS"
+  },
+  {
+   "id": "app_info",
+   "label": "アプリ情報（権限・通知・強制停止）",
+   "keywords": [
+    "アプリ情報",
+    "権限",
+    "強制停止",
+    "キャッシュ"
+   ],
+   "special": "app_info",
+   "arg": "アプリ名"
+  },
+  {
+   "id": "notifications_settings",
+   "label": "通知の設定",
+   "keywords": [
+    "通知の設定",
+    "通知をオフ",
+    "通知を止め"
+   ],
+   "action": "android.settings.ALL_APPS_NOTIFICATION_SETTINGS",
+   "fallback": "android.settings.SETTINGS"
+  },
+  {
+   "id": "dnd",
+   "label": "サイレント モード / モードの設定",
+   "keywords": [
+    "サイレント",
+    "おやすみ",
+    "邪魔",
+    "モード",
+    "マナー"
+   ],
+   "action": "android.settings.ZEN_MODE_PRIORITY_SETTINGS",
+   "fallback": "android.settings.SOUND_SETTINGS"
+  },
+  {
+   "id": "date_time",
+   "label": "日付と時刻の設定",
+   "keywords": [
+    "日付",
+    "時刻",
+    "タイムゾーン",
+    "時間の設定"
+   ],
+   "action": "android.settings.DATE_SETTINGS"
+  },
+  {
+   "id": "language",
+   "label": "言語の設定",
+   "keywords": [
+    "言語",
+    "英語",
+    "日本語",
+    "language"
+   ],
+   "action": "android.settings.LOCALE_SETTINGS"
+  },
+  {
+   "id": "accessibility",
+   "label": "ユーザー補助の設定",
+   "keywords": [
+    "ユーザー補助",
+    "アクセシビリティ",
+    "拡大",
+    "読み上げ"
+   ],
+   "action": "android.settings.ACCESSIBILITY_SETTINGS"
+  },
+  {
+   "id": "storage",
+   "label": "ストレージの設定",
+   "keywords": [
+    "ストレージ",
+    "容量",
+    "空き"
+   ],
+   "action": "android.settings.INTERNAL_STORAGE_SETTINGS"
+  },
+  {
+   "id": "data_usage",
+   "label": "データ使用量",
+   "keywords": [
+    "データ使用量",
+    "ギガ",
+    "通信量"
+   ],
+   "action": "android.settings.DATA_USAGE_SETTINGS",
+   "fallback": "android.settings.WIRELESS_SETTINGS"
+  },
+  {
+   "id": "security",
+   "label": "セキュリティの設定",
+   "keywords": [
+    "セキュリティ",
+    "画面ロック",
+    "指紋",
+    "顔認証",
+    "パスワード"
+   ],
+   "action": "android.settings.SECURITY_SETTINGS"
+  },
+  {
+   "id": "privacy",
+   "label": "プライバシーの設定",
+   "keywords": [
+    "プライバシー",
+    "権限マネージャ"
+   ],
+   "action": "android.settings.PRIVACY_SETTINGS"
+  },
+  {
+   "id": "about_phone",
+   "label": "デバイス情報",
+   "keywords": [
+    "端末情報",
+    "デバイス情報",
+    "android バージョン",
+    "ビルド番号",
+    "電話番号を確認"
+   ],
+   "action": "android.settings.DEVICE_INFO_SETTINGS"
+  },
+  {
+   "id": "developer",
+   "label": "開発者向けオプション",
+   "keywords": [
+    "開発者",
+    "usb デバッグ"
+   ],
+   "action": "android.settings.APPLICATION_DEVELOPMENT_SETTINGS"
+  },
+  {
+   "id": "cast",
+   "label": "キャストの設定",
+   "keywords": [
+    "キャスト",
+    "ミラーリング",
+    "テレビに"
+   ],
+   "action": "android.settings.CAST_SETTINGS"
+  },
+  {
+   "id": "hotspot",
+   "label": "テザリングの設定",
+   "keywords": [
+    "テザリング",
+    "アクセスポイント",
+    "ホットスポット"
+   ],
+   "action": "android.settings.WIRELESS_SETTINGS"
+  },
+  {
+   "id": "keyboard",
+   "label": "キーボードの設定",
+   "keywords": [
+    "キーボード",
+    "入力方法",
+    "gboard"
+   ],
+   "action": "android.settings.INPUT_METHOD_SETTINGS"
+  },
+  {
+   "id": "default_apps",
+   "label": "既定のアプリ",
+   "keywords": [
+    "既定のアプリ",
+    "デフォルトアプリ",
+    "標準アプリ"
+   ],
+   "action": "android.settings.MANAGE_DEFAULT_APPS_SETTINGS"
+  },
+  {
+   "id": "wallpaper",
+   "label": "壁紙の変更",
+   "keywords": [
+    "壁紙",
+    "背景"
+   ],
+   "action": "android.intent.action.SET_WALLPAPER"
+  },
+  {
+   "id": "quick_settings",
+   "label": "クイック設定を開く",
+   "keywords": [
+    "クイック設定",
+    "タイル"
+   ],
+   "special": "quick_settings"
+  },
+  {
+   "id": "notifications",
+   "label": "通知シェードを開く",
+   "keywords": [
+    "通知",
+    "お知らせ"
+   ],
+   "special": "notifications"
+  },
+  {
+   "id": "screenshot",
+   "label": "スクリーンショットを撮る",
+   "keywords": [
+    "スクリーンショット",
+    "スクショ",
+    "画面を保存"
+   ],
+   "special": "screenshot"
+  },
+  {
+   "id": "flashlight",
+   "label": "ライト（懐中電灯）のオン / オフ",
+   "keywords": [
+    "ライト",
+    "懐中電灯",
+    "フラッシュライト",
+    "ライトを"
+   ],
+   "special": "flashlight",
+   "arg": "on または off"
+  },
+  {
+   "id": "alarm",
+   "label": "アラームを設定",
+   "keywords": [
+    "アラーム",
+    "目覚まし",
+    "起こして"
+   ],
+   "special": "alarm",
+   "arg": "時刻 例 7:00"
+  },
+  {
+   "id": "timer",
+   "label": "タイマーを開始",
+   "keywords": [
+    "タイマー",
+    "分後",
+    "分計",
+    "秒計"
+   ],
+   "special": "timer",
+   "arg": "長さ 例 5分"
+  },
+  {
+   "id": "show_alarms",
+   "label": "アラームの一覧",
+   "keywords": [
+    "アラーム一覧",
+    "アラームを確認"
+   ],
+   "action": "android.intent.action.SHOW_ALARMS"
+  },
+  {
+   "id": "show_timers",
+   "label": "タイマーの一覧",
+   "keywords": [
+    "タイマーを確認"
+   ],
+   "action": "android.intent.action.SHOW_TIMERS"
+  },
+  {
+   "id": "web_search",
+   "label": "Google で検索",
+   "keywords": [
+    "検索",
+    "調べ",
+    "天気",
+    "とは",
+    "ニュース",
+    "意味"
+   ],
+   "special": "web_search",
+   "arg": "検索語"
+  },
+  {
+   "id": "chrome_search",
+   "label": "Chrome で検索",
+   "keywords": [
+    "chrome",
+    "クローム",
+    "ブラウザ"
+   ],
+   "action": "android.intent.action.VIEW",
+   "uri": "https://www.google.com/search?q={q}",
+   "package": "com.android.chrome",
+   "arg": "検索語"
+  },
+  {
+   "id": "open_url",
+   "label": "URL を開く",
+   "keywords": [
+    "url",
+    "http",
+    "サイト",
+    "ページを開"
+   ],
+   "special": "open_url",
+   "arg": "https:// で始まる URL"
+  },
+  {
+   "id": "maps_search",
+   "label": "マップで場所を検索",
+   "keywords": [
+    "マップ",
+    "地図",
+    "場所",
+    "近く",
+    "周辺",
+    "駅"
+   ],
+   "action": "android.intent.action.VIEW",
+   "uri": "geo:0,0?q={q}",
+   "package": "com.google.android.apps.maps",
+   "arg": "場所"
+  },
+  {
+   "id": "navigate",
+   "label": "マップで経路案内を開始",
+   "keywords": [
+    "経路",
+    "道順",
+    "ナビ",
+    "行き方",
+    "案内"
+   ],
+   "action": "android.intent.action.VIEW",
+   "uri": "google.navigation:q={q}",
+   "package": "com.google.android.apps.maps",
+   "arg": "目的地"
+  },
+  {
+   "id": "youtube_search",
+   "label": "YouTube で検索",
+   "keywords": [
+    "youtube",
+    "ユーチューブ",
+    "動画"
+   ],
+   "action": "android.intent.action.VIEW",
+   "uri": "https://www.youtube.com/results?search_query={q}",
+   "package": "com.google.android.youtube",
+   "arg": "検索語"
+  },
+  {
+   "id": "play_search",
+   "label": "Play ストアで検索",
+   "keywords": [
+    "play",
+    "ストア",
+    "インストール",
+    "アプリを入れ"
+   ],
+   "action": "android.intent.action.VIEW",
+   "uri": "market://search?q={q}",
+   "package": "com.android.vending",
+   "arg": "アプリ名"
+  },
+  {
+   "id": "play_app",
+   "label": "Play ストアのアプリのページ",
+   "keywords": [
+    "play",
+    "ストア"
+   ],
+   "special": "play_app",
+   "arg": "アプリ名またはパッケージ名"
+  },
+  {
+   "id": "dial",
+   "label": "電話番号をダイヤル画面に入力（発信はしない）",
+   "keywords": [
+    "電話",
+    "発信",
+    "ダイヤル",
+    "かけて"
+   ],
+   "action": "android.intent.action.DIAL",
+   "uri": "tel:{num}",
+   "arg": "電話番号",
+   "risky": true
+  },
+  {
+   "id": "sms",
+   "label": "メッセージの作成画面",
+   "keywords": [
+    "sms",
+    "メッセージ",
+    "ショートメール"
+   ],
+   "special": "sms",
+   "arg": "電話番号（本文は 番号 本文 の形）"
+  },
+  {
+   "id": "email",
+   "label": "メールの作成画面",
+   "keywords": [
+    "メール",
+    "gmail"
+   ],
+   "special": "email",
+   "arg": "宛先アドレス"
+  },
+  {
+   "id": "camera",
+   "label": "カメラ（写真）",
+   "keywords": [
+    "カメラ",
+    "写真を撮",
+    "撮影",
+    "自撮り"
+   ],
+   "action": "android.media.action.STILL_IMAGE_CAMERA"
+  },
+  {
+   "id": "video_camera",
+   "label": "カメラ（動画）",
+   "keywords": [
+    "動画を撮",
+    "録画",
+    "ビデオ"
+   ],
+   "action": "android.media.action.VIDEO_CAMERA"
+  },
+  {
+   "id": "calendar",
+   "label": "カレンダーの今日",
+   "keywords": [
+    "カレンダー",
+    "予定",
+    "スケジュール"
+   ],
+   "action": "android.intent.action.VIEW",
+   "uri": "content://com.android.calendar/time/{now}"
+  },
+  {
+   "id": "calendar_add",
+   "label": "カレンダーに予定を追加",
+   "keywords": [
+    "予定を追加",
+    "予定を登録",
+    "予定を入れ"
+   ],
+   "action": "android.intent.action.INSERT",
+   "uri": "content://com.android.calendar/events",
+   "arg": "予定のタイトル",
+   "extras": {
+    "title": "{text}"
+   }
+  },
+  {
+   "id": "contacts",
+   "label": "連絡先",
+   "keywords": [
+    "連絡先",
+    "アドレス帳"
+   ],
+   "action": "android.intent.action.VIEW",
+   "uri": "content://com.android.contacts/contacts"
+  },
+  {
+   "id": "downloads",
+   "label": "ダウンロードしたファイル",
+   "keywords": [
+    "ダウンロード",
+    "ファイル",
+    "pdf"
+   ],
+   "action": "android.intent.action.VIEW_DOWNLOADS"
+  }
+ ]
+}

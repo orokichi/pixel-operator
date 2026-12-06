@@ -82,6 +82,14 @@ object Humanizer {
                 val s = (args["seconds"]?.let { ToolExecutor.toInt(it) } ?: 2).coerceIn(1, 10)
                 ActionDisplay(ActionKind.WAIT, "読み込みを待機（${s} 秒）")
             }
+            "launch_shortcut" -> {
+                val raw = listOf("name", "id", "shortcut").firstNotNullOfOrNull { k -> ToolExecutor.strArg(args, k).takeIf { it.isNotBlank() } }.orEmpty()
+                val label = SkillPack.labelOf(raw) ?: cleanLabel(raw)
+                val value = listOf("value", "arg", "query", "text", "time")
+                    .firstNotNullOfOrNull { k -> ToolExecutor.strArg(args, k).takeIf { it.isNotBlank() } }
+                    ?.let { "（${ellipsize(it, 16)}）" }.orEmpty()
+                ActionDisplay(ActionKind.OPEN_APP, if (label.isNotEmpty()) "近道で「$label」$value" else "近道で移動")
+            }
             "finish" -> ActionDisplay(ActionKind.FINISH, "完了を報告")
             "revise_plan" -> ActionDisplay(ActionKind.PLAN, "プランを変更")
             else -> ActionDisplay(ActionKind.INFO, "操作を実行")
@@ -114,7 +122,7 @@ object Humanizer {
     private val prefix = Regex("^\\s*(考え|思考|thought|thinking|reasoning)\\s*[:：]\\s*", RegexOption.IGNORE_CASE)
     private val stepPrefix = Regex("^\\s*(ステップ|step)\\s*(\\d+)\\s*[:：.、]?\\s*", RegexOption.IGNORE_CASE)
     private val stepAnywhere = Regex("(ステップ|step)\\s*(\\d+)", RegexOption.IGNORE_CASE)
-    private val toolWords = Regex("\\b(tool_?call|function_?call|tool_?code|call:|arguments|read_screen|type_text|press_enter|long_press|open_app|open_notifications|revise_plan)\\b", RegexOption.IGNORE_CASE)
+    private val toolWords = Regex("\\b(tool_?call|function_?call|tool_?code|call:|arguments|read_screen|type_text|press_enter|long_press|open_app|open_notifications|revise_plan|launch_shortcut)\\b", RegexOption.IGNORE_CASE)
 
     /** Short, display-safe version of the model's reasoning. */
     fun reasoning(raw: String, max: Int = 90): String {

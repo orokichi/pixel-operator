@@ -10,6 +10,7 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import com.google.ai.edge.litertlm.ToolCall
 import com.google.ai.edge.litertlm.tool
 import com.orokichi.pixeloperator.PixelOperatorApp
@@ -104,6 +105,12 @@ data class PlanUiState(
     val error: String? = null,
     /** Chat the plan was asked in; the approved run joins it. */
     val threadId: String = "",
+    /** Shown under the steps, e.g. that this is a simple fallback plan. */
+    val note: String? = null,
+    /** The steps come from the goal and the skill pack, not from Gemma. */
+    val fallback: Boolean = false,
+    /** The change the user asked for with 修正 (shown while regenerating). */
+    val feedback: String = "",
 )
 
 /**
@@ -143,6 +150,14 @@ object AgentController {
     private const val ANSWER_TIMEOUT_MS = 45_000L
 
     @Volatile private var returnToApp = true
+    /** 高速化モード for the current run (settings.speedMode, read at start). */
+    @Volatile private var fast = false
+    /** Per-message max tokens / thinking off; dropped for the run if the runtime rejects them. */
+    @Volatile private var fastExtras = true
+    /** Skills already given to Gemma in this run, so each is injected once. */
+    private val injectedSkills = mutableSetOf<String>()
+    private const val TIMING = "PixelOpTiming"
+    private const val FAST_MAX_TOKENS = 256
     /** Earlier requests and answers in the same chat, given to Gemma as context. */
     @Volatile private var threadContext = ""
 
@@ -156,41 +171,78 @@ object AgentController {
 
     // ---------------------------------------------------------------- plan mode
 
-    @Suppress("UNUSED_PARAMETER")
-    fun proposePlan(context: Context, goal: String, feedback: String?, scope: CoroutineScope, threadId: String? = null) {
+    /** One plan attempt may take this long; past it the partial text is still parsed. */
+    private const val PLAN_TIMEOUT_MS = 75_000L
+    private const val PLAN_MAX_TOKENS = 320
+    private const val PLAN_MIN_STEPS = 3
+    private const val PLAN_MAX_STEPS = 8
+
+    /**
+     * Asks Gemma for a plan in a fresh conversation without tools (never the run's conversation,
+     * whose tool format would leak into the reply). Lenient parsing; one retry with a simpler
+     * prompt; if both fail, a heuristic plan built from the goal and the skill pack, so the user
+     * always gets 承諾 / 修正 / キャンセル. Only model loading problems end in the error state
+     * (再試行 / プランなしで実行).
+     */
+    fun proposePlan(context: Context, goal: String, feedback: String?, @Suppress("UNUSED_PARAMETER") scope: CoroutineScope, threadId: String? = null) {
         planJob?.cancel()
         val thread = threadId ?: _plan.value.threadId
-        val previous = _plan.value.takeIf { it.phase == PlanPhase.READY && it.goal == goal }
-        _plan.value = PlanUiState(PlanPhase.GENERATING, goal, previous?.title.orEmpty(), emptyList(), threadId = thread)
+        val previous = _plan.value.takeIf { it.phase == PlanPhase.READY && it.goal == goal && it.steps.isNotEmpty() }
+        val revising = previous != null && !feedback.isNullOrBlank()
+        _plan.value = PlanUiState(PlanPhase.GENERATING, goal, previous?.title.orEmpty(), emptyList(), threadId = thread, feedback = feedback?.trim().orEmpty())
         val app = context.applicationContext as PixelOperatorApp
         planJob = planScope.launch {
+            val t0 = System.currentTimeMillis()
             try {
                 val settings = app.settings.current()
                 val loaded = LlmRuntime.obtain(context, settings.model, settings.backend)
+                val hints = SkillPack.planHints(app, goal + " " + feedback.orEmpty())
                 val prompt = buildString {
-                    append("Goal: ").append(goal).append('\n')
-                    if (previous != null && !feedback.isNullOrBlank()) {
-                        append("\nCurrent plan:\n")
+                    if (hints.isNotBlank()) append("参考（この端末の画面）:\n").append(hints).append("\n\n")
+                    append("目標: ").append(goal).append('\n')
+                    if (revising && previous != null) {
+                        append("\n今の手順:\n")
                         previous.steps.forEachIndexed { i, s -> append(i + 1).append(". ").append(s).append('\n') }
-                        append("\nThe user wants this change: ").append(feedback).append("\nWrite the revised plan.\n")
+                        append("\nユーザーの希望: ").append(feedback).append("\nこの希望に合わせて直した手順を、同じ形式で書いてください。\n")
                     }
                 }
-                val text = ask(loaded.engine, AgentTools.PLAN_PROMPT, prompt, 0.3) { partial ->
-                    _plan.update { it.copy(stream = Humanizer.plain(partial, 800)) }
+                val show: (String) -> Unit = { partial -> _plan.update { it.copy(stream = planPreview(partial)) } }
+                var parsed: Pair<String, List<String>>? = null
+                val first = askGuarded(loaded.engine, AgentTools.PLAN_PROMPT, prompt, 0.2, PLAN_TIMEOUT_MS, PLAN_MAX_TOKENS, show)
+                if (first != null) parsed = parsePlan(first, goal).takeIf { it.second.size >= 2 }
+                Log.i(TAG, "plan attempt 1: ${first?.length ?: -1} chars -> ${parsed?.second?.size ?: 0} steps in ${System.currentTimeMillis() - t0} ms")
+                if (parsed == null) {
+                    _plan.update { it.copy(stream = "") }
+                    val simple = buildString {
+                        append("目標: ").append(goal)
+                        if (revising) append("\n希望: ").append(feedback)
+                    }
+                    val second = askGuarded(loaded.engine, AgentTools.PLAN_RETRY_PROMPT, simple, 0.1, PLAN_TIMEOUT_MS, PLAN_MAX_TOKENS, show)
+                    if (second != null) parsed = parsePlan(second, goal).takeIf { it.second.isNotEmpty() }
+                    Log.i(TAG, "plan attempt 2: ${second?.length ?: -1} chars -> ${parsed?.second?.size ?: 0} steps")
                 }
-                val (title, steps) = parsePlan(text, goal)
-                if (steps.isEmpty()) error("プランを読み取れませんでした。「もう一度」で作り直せます。")
-                _plan.value = PlanUiState(PlanPhase.READY, goal, title, steps, threadId = thread)
+                val result = if (parsed != null) {
+                    val title = parsed.first.ifBlank { previous?.title.orEmpty() }.ifBlank { Humanizer.fallbackTitle(goal) }
+                    PlanUiState(PlanPhase.READY, goal, title, clampPlan(parsed.second, goal, app), threadId = thread)
+                } else {
+                    PlanUiState(
+                        PlanPhase.READY, goal, Humanizer.fallbackTitle(goal), heuristicPlan(goal, app), threadId = thread,
+                        note = "Gemma の提案を読み取れなかったため、簡易プランを表示しています。「修正」で作り直せます。",
+                        fallback = true,
+                    )
+                }
+                Log.i(TAG, "plan ready: ${result.steps.size} steps fallback=${result.fallback} in ${System.currentTimeMillis() - t0} ms")
+                _plan.value = result
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
+                Log.w(TAG, "plan failed: ${t.javaClass.simpleName} ${t.message}")
                 val friendly = when {
                     t is AgentException -> t.message
                     t is OutOfMemoryError -> ErrorKind.OUT_OF_MEMORY.message + "。"
-                    (t.message ?: "").startsWith("プラン") -> t.message
-                    else -> "プランを作成できませんでした。「もう一度」で作り直せます。"
+                    else -> "プランを作成できませんでした。"
                 }
-                _plan.update { it.copy(phase = PlanPhase.ERROR, error = friendly) }
+                _plan.update { it.copy(phase = PlanPhase.ERROR, error = friendly, stream = "") }
             }
         }
     }
@@ -202,33 +254,122 @@ object AgentController {
         _plan.value = PlanUiState()
     }
 
-    /** Clears the sheet after the plan is approved; returns what was approved. */
+    /** Clears the plan message after the plan is approved (or skipped); returns what was there. */
     fun takePlan(): PlanUiState {
+        if (!_state.value.active) runCatching { askConversation?.cancelProcess() }
+        planJob?.cancel()
+        planJob = null
         val p = _plan.value
         _plan.value = PlanUiState()
         return p
     }
 
+    /** Streamed plan text for the GENERATING message: only the readable lines. */
+    private fun planPreview(partial: String): String =
+        Humanizer.plain(stripThinking(partial), 800).lines().filter { it.isNotBlank() }.takeLast(8).joinToString("\n")
+
+    private val thinkingBlock = Regex("(?s)<\\|channel\\|?>\\s*thought.*?(<channel\\|>|$)|<think>.*?(</think>|$)")
+
+    private fun stripThinking(text: String): String = text.replace(thinkingBlock, "\n")
+
     fun parsePlan(text: String, goal: String): Pair<String, List<String>> {
+        val clean = stripThinking(text)
         var title = ""
         val rest = StringBuilder()
-        for (line in text.lines()) {
-            val t = line.trim().trim('*', '#', ' ')
-            val m = Regex("^(タイトル|title|タスク名)\\s*[:：]\\s*(.+)$", RegexOption.IGNORE_CASE).find(t)
-            if (m != null) title = m.groupValues[2] else rest.append(line).append('\n')
+        val titleRe = Regex("^(タイトル|title|タスク名|件名|名前)\\s*[:：]\\s*(.+)$", RegexOption.IGNORE_CASE)
+        for (line in clean.lines()) {
+            val t = line.replace("**", "").trim().trim('*', '#', ' ', '_')
+            val m = titleRe.find(t)
+            if (m != null && title.isEmpty()) title = m.groupValues[2] else rest.append(line).append('\n')
         }
-        title = Humanizer.ellipsize(Humanizer.plain(title).trim('「', '」', '"', ' '), 20).ifBlank { Humanizer.fallbackTitle(goal) }
-        return title to parseSteps(rest.toString())
+        // JSON forms: {"title": ..., "steps": [...]} or a bare array.
+        val json = parseJsonPlan(clean)
+        if (title.isEmpty() && json?.first?.isNotBlank() == true) title = json.first
+        title = Humanizer.ellipsize(Humanizer.plain(title).trim('「', '」', '"', '*', ' ', '_'), 20)
+        val steps = parseSteps(rest.toString()).ifEmpty { json?.second.orEmpty() }
+        return title to steps
     }
 
+    private fun parseJsonPlan(text: String): Pair<String, List<String>>? = runCatching {
+        val start = text.indexOfFirst { it == '{' || it == '[' }
+        if (start < 0) return null
+        val body = text.substring(start).replace("```", "")
+        fun stepsOf(a: org.json.JSONArray): List<String> = (0 until a.length()).mapNotNull { i ->
+            when (val v = a.get(i)) {
+                is String -> v
+                is org.json.JSONObject -> listOf("step", "text", "action", "description", "手順", "内容").firstNotNullOfOrNull { k -> v.optString(k).takeIf { it.isNotBlank() } }
+                else -> v.toString()
+            }
+        }
+        if (body.startsWith("[")) {
+            "" to stepsOf(org.json.JSONArray(body.substring(0, body.lastIndexOf(']') + 1)))
+        } else {
+            val o = org.json.JSONObject(body.substring(0, body.lastIndexOf('}') + 1))
+            val arr = listOf("steps", "plan", "手順", "ステップ").firstNotNullOfOrNull { o.optJSONArray(it) } ?: return null
+            (listOf("title", "タイトル", "name").firstNotNullOfOrNull { k -> o.optString(k).takeIf { it.isNotBlank() } }.orEmpty()) to stepsOf(arr)
+        }
+    }.getOrNull()?.let { (t, st) -> t to st.map { Humanizer.ellipsize(Humanizer.plain(it).trim(), 80) }.filter { it.isNotBlank() } }
+
+    private const val CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫"
+
+    /**
+     * Lenient step parser: "1." "1)" "１．" "(1)" "①" "ステップ1:" "手順1" "Step 1:", bullets
+     * (- • ・ * ●), and as a last resort plain lines. Preambles and closing remarks are dropped.
+     */
     fun parseSteps(text: String): List<String> {
-        val num = Regex("^\\s*\\(?(\\d+)\\s*[.)．、:：]\\s*(.+)$")
-        val lines = text.lines().map { it.trim().trim('*', ' ') }.filter { it.isNotEmpty() }
-        val numbered = lines.mapNotNull { num.find(it)?.groupValues?.get(2) }
-        val raw = numbered.ifEmpty { lines.map { it.trimStart('-', '•', '・', ' ') } }
-        return raw.map { Humanizer.ellipsize(Humanizer.plain(it).trim('*', ' '), 80) }
-            .filter { it.isNotBlank() }
-            .take(10)
+        val numbered = Regex("^[(（]?([0-9０-９]{1,2})\\s*[.)．、:：）]\\s*(?![0-9０-９])(.+)$")
+        val worded = Regex("^(?:ステップ|手順|step)\\s*([0-9０-９]{1,2})\\s*[.)．、:：）]?\\s*(.+)$", RegexOption.IGNORE_CASE)
+        val bullet = Regex("^[-•・*●◦▪]\\s*(.+)$")
+        val lines = text.lines().map { it.replace("**", "").trim().trim('_', ' ', '#') }.filter { it.isNotEmpty() && !it.startsWith("```") }
+        val out = mutableListOf<String>()
+        for (l in lines) {
+            val c = l.first()
+            val step = when {
+                c in CIRCLED -> l.drop(1)
+                else -> (worded.find(l) ?: numbered.find(l))?.groupValues?.get(2) ?: bullet.find(l)?.groupValues?.get(1)
+            }
+            if (!step.isNullOrBlank()) out.add(step)
+        }
+        val raw = out.ifEmpty { lines.filterNot { isChatter(it) } }
+        return raw.asSequence()
+            .map { Humanizer.ellipsize(Humanizer.plain(it).trimStart('-', '–', ':', '：', ' ').trim('*', '_', ' ', '"', '「', '」').trim(), 80) }
+            .filter { it.length >= 2 && !isChatter(it) }
+            .distinct()
+            .take(12)
+            .toList()
+    }
+
+    /** Preambles like 「以下が手順です：」 or 「承知しました」 that are not steps. */
+    private fun isChatter(line: String): Boolean {
+        val l = line.trim()
+        return l.endsWith(":") || l.endsWith("：") ||
+            Regex("^(はい|承知|わかりました|了解|以下|これで|手順は|プランは|目標[:：]|例|here|sure|okay)", RegexOption.IGNORE_CASE).containsMatchIn(l) ||
+            Regex("^(タイトル|title)\\s*[:：]", RegexOption.IGNORE_CASE).containsMatchIn(l)
+    }
+
+    /** Keeps a plan between 3 and 8 steps: long plans are cut, short ones get an opening and a check. */
+    private fun clampPlan(steps: List<String>, goal: String, context: Context): List<String> {
+        var s = steps.take(PLAN_MAX_STEPS)
+        if (s.size < PLAN_MIN_STEPS) {
+            val app = SkillPack.appFor(context, goal)
+            val opens = s.firstOrNull()?.let { Regex("開く|開き|起動|open", RegexOption.IGNORE_CASE).containsMatchIn(it) } == true
+            if (!opens && app != null) s = listOf("「$app」を開く") + s
+            if (s.size < PLAN_MIN_STEPS) s = s + "結果が画面に表示されたか確認する"
+            if (s.size < PLAN_MIN_STEPS) s = listOf("目的の画面を探す") + s
+        }
+        return s
+    }
+
+    /** Plan from the goal alone, used when Gemma's reply could not be read twice. */
+    private fun heuristicPlan(goal: String, context: Context): List<String> {
+        val app = SkillPack.appFor(context, goal)
+        val g = Humanizer.ellipsize(Humanizer.fallbackTitle(goal), 30)
+        return buildList {
+            add(if (app != null) "「$app」を開く" else "目的に合うアプリを開く")
+            add("「$g」に必要な画面や項目を探す")
+            add("必要な操作や入力をする")
+            add("結果が画面に表示されたか確認する")
+        }
     }
 
     // ---------------------------------------------------------------- run
@@ -244,6 +385,9 @@ object AgentController {
             previous?.let { withTimeoutOrNull(3_000) { it.join() } }
             val settings = app.settings.current()
             returnToApp = settings.returnToApp
+            fast = settings.speedMode
+            fastExtras = true
+            synchronized(injectedSkills) { injectedSkills.clear() }
             val initialTitle = title?.takeIf { it.isNotBlank() } ?: Humanizer.fallbackTitle(goal)
             val myId = UUID.randomUUID().toString()
             val thread = threadId.ifBlank { myId }
@@ -274,7 +418,9 @@ object AgentController {
                 loaded.gpuError?.let { notice(AgentError(ErrorKind.GPU_FALLBACK, Recovery.ALTERNATIVE, detail = ErrorClassifier.detailOf(it))) }
                 if (plan.isNotEmpty()) log(0, StepKind.PLAN, "承諾したプランで実行", plan.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n"))
 
-                if (title.isNullOrBlank()) {
+                if (fast) log(0, StepKind.INFO, "高速化モードで実行", "スキル ${SkillPack.get(app).version} · 近道あり · 達成確認は各ステップの判断で行います")
+                // 高速化モード skips the extra title call: the trimmed goal is the title.
+                if (title.isNullOrBlank() && !fast) {
                     val named = try {
                         withTimeoutOrNull(12_000) { ask(loaded.engine, AgentTools.TITLE_PROMPT, goal, 0.2) }
                     } catch (e: CancellationException) {
@@ -295,9 +441,9 @@ object AgentController {
                     }
                 }
 
-                val executor = ToolExecutor(context, settings.confirmRisky, settings.showCursor) { text -> askUser(text) }
+                val executor = ToolExecutor(context, settings.confirmRisky, settings.showCursor, fast) { text -> askUser(text) }
                 watchAccessibility {
-                    runLoop(app, loaded.engine, executor, goal, settings.stepLimit, settings.verifyEachStep, settings.keepAwake)
+                    runLoop(app, loaded.engine, executor, goal, settings.stepLimit, settings.verifyEachStep && !fast, settings.keepAwake)
                 }
             } catch (e: CancellationException) {
                 if (record.id == myId) end(app, RunStatus.STOPPED, "停止しました。", AgentPhase.STOPPED, runId = myId)
@@ -373,8 +519,8 @@ object AgentController {
         runCatching { conversation?.close() }
         val c = engine.createConversation(
             ConversationConfig(
-                systemInstruction = Contents.of(AgentTools.systemPrompt(_state.value.plan)),
-                tools = AgentTools.all.map { tool(it) },
+                systemInstruction = Contents.of(AgentTools.systemPrompt(_state.value.plan, fast)),
+                tools = AgentTools.tools(fast).map { tool(it) },
                 samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.2),
                 automaticToolCalling = false,
             )
@@ -393,13 +539,16 @@ object AgentController {
         keepAwake: Boolean,
     ) {
         // Leave this app so the agent starts from the home screen.
-        OperatorAccessibilityService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-        delay(900)
+        val svc = OperatorAccessibilityService.instance
+        svc?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        if (fast && svc != null) svc.awaitIdle(300, 900) else delay(900)
 
         st { it.copy(phase = AgentPhase.READING, action = Humanizer.reading) }
         val first = withContext(Dispatchers.Main) { executor.refresh() }
         var conv = newConversation(engine)
-        var outgoing: Message = Message.user(firstPrompt(goal, first.text))
+        var outgoing: Message = Message.user(firstPrompt(goal, first.text, skillBlock(app, goal, first.packageName)))
+        var lastPkg = first.packageName
+        val runStart = System.currentTimeMillis()
         val modelLog = mutableListOf<String>()
         val friendlyLog = mutableListOf<String>()
         var noToolStreak = 0
@@ -409,6 +558,7 @@ object AgentController {
             if (OperatorAccessibilityService.instance == null) throw AgentException(ErrorKind.A11Y_DISCONNECTED)
             if (keepAwake) RunWakeLock.hold(app)
             st { it.copy(step = step, phase = AgentPhase.THINKING, reasoning = "", action = Humanizer.thinking) }
+            val tStep = System.currentTimeMillis()
 
             val reply = try {
                 generateGuarded(conv, outgoing)
@@ -418,6 +568,11 @@ object AgentController {
                 if (t is OutOfMemoryError) throw AgentException(ErrorKind.OUT_OF_MEMORY, ErrorClassifier.detailOf(t), t)
                 if (stopRequested) throw CancellationException("stopped")
                 inferenceFailures++
+                if (fast && fastExtras && t !is InferenceTimeout) {
+                    // The runtime may reject the per-message limits; continue without them.
+                    fastExtras = false
+                    Log.w(TAG, "fast generation options dropped: ${t.javaClass.simpleName}")
+                }
                 val kind = if (t is InferenceTimeout) ErrorKind.TIMEOUT else ErrorKind.INFERENCE
                 if (inferenceFailures >= 2) throw AgentException(kind, ErrorClassifier.detailOf(t), t)
                 notice(AgentError(kind, Recovery.RETRYING, detail = if (t is InferenceTimeout) "" else ErrorClassifier.detailOf(t)))
@@ -426,11 +581,14 @@ object AgentController {
                 continue
             }
             inferenceFailures = 0
+            val tInfer = System.currentTimeMillis() - tStep
             val thought = Humanizer.reasoning(reply.text, 300)
             if (thought.isNotBlank()) log(step, StepKind.MODEL, "考え", thought)
             val plan = _state.value.plan
+            var reportedStep = false
             if (plan.isNotEmpty()) {
                 Humanizer.stepNumber(reply.text)?.let { n ->
+                    reportedStep = true
                     st { it.copy(planIndex = (n - 1).coerceIn(0, plan.lastIndex)) }
                 }
             }
@@ -480,8 +638,13 @@ object AgentController {
             var finishedAnswer: String? = null
             var acted = false
             var checkAfter = false
+            var prevOk = false
+            var tAct = 0L
+            var tRead = 0L
             calls.forEachIndexed { index, call ->
-                if (index > 0 || finishedSummary != null) {
+                // 高速化モード: an obvious follow-up (press_enter right after type_text) runs in the same turn.
+                val batched = fast && index in 1..2 && prevOk && call.name == "press_enter" && calls[index - 1].name == "type_text"
+                if ((index > 0 && !batched) || finishedSummary != null) {
                     respond(call.name, mapOf("result" to "skipped: only one action per turn"))
                     return@forEachIndexed
                 }
@@ -498,8 +661,11 @@ object AgentController {
                 st { it.copy(phase = AgentPhase.ACTING, action = display) }
                 if (call.name != "finish") log(step, StepKind.TOOL, display.text, "", display.kind.name)
 
+                val tA = System.currentTimeMillis()
                 val outcome = try {
-                    withContext(Dispatchers.Main) { executor.execute(call.name, call.arguments) }
+                    // A batched press_enter targets the field that was just typed into (numbers changed meanwhile).
+                    val args: Map<String, Any?> = if (batched) emptyMap() else call.arguments
+                    withContext(Dispatchers.Main) { executor.execute(call.name, args) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (t: Throwable) {
@@ -513,24 +679,47 @@ object AgentController {
                     respond(call.name, mapOf("result" to "finished"))
                     return@forEachIndexed
                 }
+                tAct += System.currentTimeMillis() - tA
                 val toolError = ErrorClassifier.fromToolResult(outcome.result)
                 toolError?.let { notice(it) }
+                prevOk = toolError == null
+                if (!reportedStep) trackPlan(display, toolError == null)
                 if (call.name == "type_text" || call.name == "press_enter") Log.d(TAG, "${call.name} -> ${outcome.result.take(120)}")
                 acted = call.name in STATE_CHANGING && toolError == null
                 // Typing never completes a task by itself (it does not submit), so skip the goal check after it.
                 checkAfter = acted && call.name != "type_text"
 
                 st { it.copy(phase = AgentPhase.READING, action = Humanizer.reading) }
+                val tR = System.currentTimeMillis()
                 val screen = withContext(Dispatchers.Main) { executor.refresh() }
+                tRead += System.currentTimeMillis() - tR
                 val argText = call.arguments.entries.joinToString(", ") { "${it.key}=${it.value}" }
                 modelLog.add("${call.name}($argText) -> ${outcome.result.take(80)}")
                 friendlyLog.add(display.text + (Humanizer.failure(outcome.result)?.let { "（$it）" } ?: ""))
                 val payload = mutableMapOf<String, Any>("result" to outcome.result)
                 if (outcome.attachScreen || call.name == "read_screen") payload["screen"] = screen.text
-                payload["next"] = "Compare this screen with the goal. If the goal is achieved, call finish(summary) now. Otherwise write \"考え: ...\" and call the next tool."
+                payload["next"] = buildString {
+                    // A new app on screen: give its skill once (高速化モード).
+                    if (fast && screen.packageName != lastPkg) {
+                        lastPkg = screen.packageName
+                        val more = skillBlock(app, goal, screen.packageName)
+                        if (more.isNotBlank()) append(more).append("\n\n")
+                    }
+                    planLine()?.let { append(it).append('\n') }
+                    append(
+                        if (fast) "If the goal is done, call finish now. Else \"考え: ...\" and one tool."
+                        else "Compare this screen with the goal. If the goal is achieved, call finish(summary) now. Otherwise write \"考え: ...\" and call the next tool."
+                    )
+                }
                 respond(call.name, payload)
             }
 
+            Log.i(
+                TIMING,
+                "step=$step mode=${if (fast) "fast" else "normal"} infer=${tInfer}ms act=${tAct}ms read=${tRead}ms " +
+                    "total=${System.currentTimeMillis() - tStep}ms run=${System.currentTimeMillis() - runStart}ms " +
+                    "calls=${calls.size} reply=${reply.text.length}ch native=$nativeCalls",
+            )
             finishedSummary?.let {
                 log(step, StepKind.CHECK, "目標を達成しました", "")
                 succeed(app, engine, executor, goal, friendlyLog, it, finishedAnswer)
@@ -540,7 +729,9 @@ object AgentController {
             // Check step: after a successful action, ask briefly whether the goal is already met.
             if (acted && checkAfter && verifyEachStep && verifyAvailable) {
                 st { it.copy(phase = AgentPhase.CHECKING, action = Humanizer.checking) }
+                val tC = System.currentTimeMillis()
                 val summary = checkGoal(engine, goal, friendlyLog, executor.snapshot.text)
+                Log.i(TIMING, "step=$step check=${System.currentTimeMillis() - tC}ms")
                 if (summary != null) {
                     log(step, StepKind.CHECK, "目標の達成を確認しました", "")
                     succeed(app, engine, executor, goal, friendlyLog, summary, null)
@@ -608,7 +799,7 @@ object AgentController {
         }
         st { it.copy(phase = AgentPhase.ANSWERING, action = Humanizer.answering, reasoning = "") }
         val composed = try {
-            val screen = withContext(Dispatchers.Main) { executor.refresh() }
+            val screen = withContext(Dispatchers.Main) { executor.refresh(full = true) }
             val prompt = buildString {
                 append("User's request: ").append(goal).append("\n\nActions taken:\n")
                 actions.takeLast(10).forEachIndexed { i, a -> append(i + 1).append(". ").append(a).append('\n') }
@@ -729,13 +920,93 @@ object AgentController {
         return sb.toString()
     }
 
+    /**
+     * One-shot generation for planning in a fresh conversation without tools, with a short output
+     * limit, thinking off and a watchdog: past [timeoutMs] generation is cancelled and the text so
+     * far is returned. If the runtime rejects the per-message options, it retries once without them.
+     * Returns null when nothing usable came back.
+     */
+    private suspend fun askGuarded(
+        engine: Engine,
+        system: String,
+        prompt: String,
+        temperature: Double,
+        timeoutMs: Long,
+        maxTokens: Int,
+        onPartial: ((String) -> Unit)? = null,
+    ): String? = coroutineScope {
+        val sb = StringBuilder()
+        val timedOut = AtomicBoolean(false)
+        var live: Conversation? = null
+        val dog = launch {
+            delay(timeoutMs)
+            timedOut.set(true)
+            runCatching { live?.cancelProcess() }
+        }
+        try {
+            engine.createConversation(
+                ConversationConfig(
+                    systemInstruction = Contents.of(system.trim()),
+                    samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temperature),
+                )
+            ).use { conv ->
+                live = conv
+                askConversation = conv
+                suspend fun once(withOptions: Boolean) {
+                    val flow = if (withOptions) {
+                        conv.sendMessageAsync(Message.user(prompt), maxOutputToken = maxTokens, thinkingConfig = ThinkingConfig(enableThinking = false))
+                    } else {
+                        conv.sendMessageAsync(Message.user(prompt))
+                    }
+                    flow.collect { m ->
+                        val t = m.toString()
+                        if (t.isNotEmpty()) {
+                            sb.append(t)
+                            onPartial?.invoke(sb.toString())
+                        }
+                    }
+                }
+                try {
+                    once(true)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    if (t is OutOfMemoryError) throw t
+                    if (!timedOut.get() && sb.isEmpty()) {
+                        Log.w(TAG, "ask with options failed (${t.javaClass.simpleName}); retrying without")
+                        try { once(false) } catch (e: CancellationException) { throw e } catch (t2: Throwable) {
+                            if (t2 is OutOfMemoryError) throw t2
+                            Log.w(TAG, "ask failed: ${t2.javaClass.simpleName} ${t2.message}")
+                        }
+                    }
+                } finally {
+                    if (askConversation === conv) askConversation = null
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            if (t is OutOfMemoryError) throw t
+            Log.w(TAG, "ask conversation failed: ${t.javaClass.simpleName} ${t.message}")
+        } finally {
+            dog.cancel()
+        }
+        if (timedOut.get()) Log.w(TAG, "ask timed out after $timeoutMs ms with ${sb.length} chars")
+        sb.toString().takeIf { it.isNotBlank() }
+    }
+
     private data class Reply(val text: String, val toolCalls: List<ToolCall>)
 
     private suspend fun generate(conv: Conversation, message: Message): Reply {
         val sb = StringBuilder()
         val calls = mutableListOf<ToolCall>()
         var lastEmit = 0L
-        conv.sendMessageAsync(message).collect { chunk ->
+        val flow = if (fast && fastExtras) {
+            conv.sendMessageAsync(message, maxOutputToken = FAST_MAX_TOKENS, thinkingConfig = ThinkingConfig(enableThinking = false))
+        } else {
+            conv.sendMessageAsync(message)
+        }
+        flow.collect { chunk ->
             val t = chunk.toString()
             if (t.isNotEmpty()) sb.append(t)
             if (chunk.toolCalls.isNotEmpty()) calls.addAll(chunk.toolCalls)
@@ -774,8 +1045,55 @@ object AgentController {
         }
     }
 
-    private fun firstPrompt(goal: String, screen: String) =
-        threadContext + "Goal: $goal\n\nCurrent screen:\n$screen\n\nWrite \"考え: ...\" and call one tool to make progress."
+    private fun firstPrompt(goal: String, screen: String, skills: String = "") = buildString {
+        append(threadContext).append("Goal: ").append(goal).append("\n\n")
+        if (skills.isNotBlank()) append(skills).append("\n\n")
+        append("Current screen:\n").append(screen).append("\n\nWrite \"考え: ...\" and call one tool to make progress.")
+    }
+
+    /**
+     * 高速化モード: the skill snippets that match the goal and the app on screen, each skill once per
+     * run (keyword match, so only a few hundred characters reach the prompt). Empty in normal mode.
+     */
+    private fun skillBlock(app: PixelOperatorApp, goal: String, pkg: String?): String {
+        if (!fast) return ""
+        val done = synchronized(injectedSkills) { injectedSkills.toSet() }
+        val (text, ids) = SkillPack.snippet(app, goal, pkg, exclude = done)
+        if (ids.isEmpty() && done.isNotEmpty()) return ""
+        synchronized(injectedSkills) { injectedSkills.addAll(ids) }
+        if (text.isNotBlank()) Log.d(TAG, "skills injected: ${ids.joinToString()} (${text.length} ch)")
+        return text
+    }
+
+    /** Current plan step for the tool response, so the model keeps following the approved plan. */
+    private fun planLine(): String? {
+        val s = _state.value
+        if (s.plan.isEmpty()) return null
+        val i = s.planIndex.coerceIn(0, s.plan.lastIndex)
+        return "Plan step ${i + 1}/${s.plan.size} now: ${s.plan[i]}"
+    }
+
+    /**
+     * Moves the plan progress when the model did not say "ステップN": an action on an element named
+     * in a later step jumps there; an action on the current step's element, or opening the app the
+     * current step opens, moves to the next step.
+     */
+    private fun trackPlan(display: ActionDisplay, ok: Boolean) {
+        if (!ok) return
+        val s = _state.value
+        val plan = s.plan
+        if (plan.size < 2) return
+        val cur = s.planIndex.coerceIn(0, plan.lastIndex)
+        val label = Regex("「([^」]{2,})」").find(display.text)?.groupValues?.get(1)?.trimEnd('…')
+        val ahead = (cur + 1..minOf(cur + 2, plan.lastIndex)).firstOrNull { j -> label != null && plan[j].contains(label) }
+        val next = when {
+            ahead != null -> ahead
+            label != null && plan[cur].contains(label) -> cur + 1
+            display.kind == ActionKind.OPEN_APP && Regex("開く|起動").containsMatchIn(plan[cur]) -> cur + 1
+            else -> return
+        }.coerceAtMost(plan.lastIndex)
+        if (next != cur) st { it.copy(planIndex = next) }
+    }
 
     private fun recapPrompt(goal: String, log: List<String>, screen: String) = buildString {
         append(threadContext)
@@ -836,6 +1154,7 @@ object AgentController {
         val id = runId ?: record.id
         if (record.id != id || endedRunId == id) return
         endedRunId = id
+        Log.i(TIMING, "run end status=$status steps=${_state.value.step} mode=${if (fast) "fast" else "normal"} duration=${System.currentTimeMillis() - record.startedAt}ms")
         RunWakeLock.release()
         removeCursor()
         noticeJob?.cancel()

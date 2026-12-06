@@ -39,7 +39,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -518,6 +517,7 @@ fun PlanMessage(
     onAccept: () -> Unit,
     onRevise: (String) -> Unit,
     onCancel: () -> Unit,
+    onRunWithoutPlan: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
@@ -533,6 +533,13 @@ fun PlanMessage(
         Spacer(Modifier.height(4.dp))
         when (state.phase) {
             PlanPhase.GENERATING -> {
+                if (state.feedback.isNotBlank()) {
+                    Text(
+                        "修正: ${state.feedback}",
+                        style = MaterialTheme.typography.bodySmall, fontFamily = JapaneseFamily, color = scheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
                 Text(
                     state.stream.ifBlank { "Gemma が手順を組み立てています" },
                     style = MaterialTheme.typography.bodyMedium, fontFamily = JapaneseFamily, color = scheme.onSurfaceVariant,
@@ -545,10 +552,16 @@ fun PlanMessage(
             PlanPhase.ERROR -> {
                 Text(state.error.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = scheme.error)
                 Spacer(Modifier.height(12.dp))
+                Text(
+                    "もう一度作るか、プランなしでそのまま実行できます。",
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
                 ActionGroup(
                     listOf(
-                        GroupAction("キャンセル", onCancel, Icons.Rounded.Close, GroupStyle.OUTLINED),
-                        GroupAction("もう一度", { onRevise("") }, Icons.Rounded.Refresh, GroupStyle.FILLED),
+                        GroupAction("キャンセル", onCancel, null, GroupStyle.TEXT),
+                        GroupAction("プランなしで実行", onRunWithoutPlan, null, GroupStyle.OUTLINED, weight = 1.4f),
+                        GroupAction("再試行", { onRevise("") }, Icons.Rounded.Refresh, GroupStyle.FILLED),
                     ),
                 )
             }
@@ -566,6 +579,10 @@ fun PlanMessage(
                     }
                 }
                 Spacer(Modifier.height(6.dp))
+                state.note?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.tertiary)
+                    Spacer(Modifier.height(2.dp))
+                }
                 Text(
                     "画面が想定と違うときは、実行中に Gemma が手順を調整します。",
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,

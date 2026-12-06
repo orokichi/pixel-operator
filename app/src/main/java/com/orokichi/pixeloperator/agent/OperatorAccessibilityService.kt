@@ -6,10 +6,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.Path
 import android.provider.Settings
+import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -26,8 +28,28 @@ class OperatorAccessibilityService : AccessibilityService() {
         _connected.value = true
     }
 
+    /** Uptime of the last window change from another app; used to wait for the screen to settle. */
+    @Volatile var lastEventAt: Long = 0L
+        private set
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // The agent reads the screen on demand; events are not needed.
+        // The agent reads the screen on demand; events only mark when the screen last changed.
+        if (event == null || event.packageName?.toString() == packageName) return
+        lastEventAt = SystemClock.uptimeMillis()
+    }
+
+    /**
+     * Waits until no window change arrived for [quietMs] (the screen is idle), at least [minMs]
+     * and at most [maxMs]. Returns the time waited. Used by 高速化モード instead of fixed sleeps.
+     */
+    suspend fun awaitIdle(quietMs: Long, maxMs: Long, minMs: Long = 120): Long {
+        val start = SystemClock.uptimeMillis()
+        delay(minMs.coerceAtMost(maxMs))
+        while (true) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastEventAt >= quietMs || now - start >= maxMs) return now - start
+            delay(40)
+        }
     }
 
     override fun onInterrupt() {}
